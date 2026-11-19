@@ -159,6 +159,8 @@ internal sealed class Arena
 
     float scroll;
     int ledRow = -1;
+    internal int LedOverride = -1;          // the home screen's demo match drives the boards itself
+    internal Color LedTint = Color.white;
 
     /// led.png holds four messages, one per quarter: FIH SOCCER (normal), GOAL! (white, tinted the scorer's colour,
     /// flashing), FIRE SHOT (after a fire shot), KICKOFF (during the countdown). The text scrolls along the boards.
@@ -168,7 +170,8 @@ internal sealed class Arena
         if (led == null) return;
         int row = 0;
         var tint = Color.white;
-        if (Match.Phase == Phase.Goal && Match.LastScorer >= 0)
+        if (LedOverride >= 0) { row = LedOverride; tint = LedTint; }
+        else if (Match.Phase == Phase.Goal && Match.LastScorer >= 0)
         {
             row = 1;
             var c = Match.LastScorer == 0 ? Red : Blue;

@@ -28,6 +28,7 @@ internal sealed class Ball
     static Particles fire, sparks, smoke;
     readonly Trail trail;
     float prevVy;
+    internal float GroundY = float.NaN; // the pitch's height (grass bits and dust when the ball slams down)
 
     public Ball(NV3 at, float radius)
     {
@@ -116,6 +117,16 @@ internal sealed class Ball
         var along = v - n * into;
         rb.linearVelocity = Fx.V(n * (into * keepInto) + along * keepAlong);
         rb.angularVelocity = Fx.V(Spin * 0.5f);
+    }
+
+    /// A kick from the home screen's demo gems: the new velocity, sparks (and the shockwave, fire) where it was hit.
+    internal void Launch(NV3 velocity, NV3 contact)
+    {
+        if (Frozen) return;
+        rb.linearVelocity = Fx.V(velocity);
+        rb.angularVelocity = Fx.V(new NV3(velocity.Z, 0f, -velocity.X) * (0.6f / MathF.Max(0.3f, Radius)));
+        LastHitSpeed = velocity.Length();
+        HitFx(contact, LastHitSpeed);
     }
 
     internal void Resize(float radius)
@@ -244,9 +255,8 @@ internal sealed class Ball
         trail.Update(p, Radius, Frozen ? 0f : speed, burning, now, cam);
         // slamming into the grass: grass bits, dust, a ring
         float vy = Vel.Y;
-        var arena = Match.Arena;
-        if (arena != null && !Frozen && prevVy < -4.5f && vy > -1f && p.Y - arena.Center.Y < Radius + 0.4f)
-            Effects.Impact(new NV3(p.X, arena.Center.Y, p.Z), -prevVy, Radius);
+        if (!float.IsNaN(GroundY) && !Frozen && prevVy < -4.5f && vy > -1f && p.Y - GroundY < Radius + 0.4f)
+            Effects.Impact(new NV3(p.X, GroundY, p.Z), -prevVy, Radius);
         prevVy = Frozen ? 0f : vy;
         fire.Step(dt, new NV3(0, 2.5f, 0), 1.5f, cam);
         sparks.Step(dt, new NV3(0, -6f, 0), 0.8f, cam);

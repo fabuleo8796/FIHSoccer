@@ -1,0 +1,316 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
+using NV3 = System.Numerics.Vector3;
+using Object = UnityEngine.Object;
+
+namespace FIHSoccer;
+
+/// The home screen's world: the arena in its own sky (menu.glb: sky dome, clouds, far islands), a demo match played
+/// by the team gems (they chase the ball and kick it at the goals: fire shots, goals with confetti and the LED boards),
+/// filmed by our own camera, which orbits the pitch and renders into a texture that the home screen shows behind its
+/// menu. It lives far above the game's menu stage, so the game's camera never sees it.
+internal static class MenuScene
+{
+    internal static readonly NV3 Center = new(0f, 2600f, 0f);
+    static GameObject root, camGo, sunGo;
+    static Arena arena;
+    static Ball ball;
+    static Camera cam;
+    static RenderTexture rt;
+    static Light sun, oldSun;
+    static readonly List<Bot> bots = new();
+    static readonly System.Random rnd = new();
+    static float started, angle, goalUntil = -1f, kickoffUntil = -1f, fireUntil = -1f;
+    static bool visible = true;
+    internal static int ScoreR, ScoreB, LastScorer = -1;
+    internal static float LastGoalAt = -99f;
+    internal static bool Running => root != null;
+    internal static Camera Cam => root != null && visible && cam != null ? cam : null;
+    internal static RenderTexture Texture => rt;
+
+    sealed class Bot { public GameObject Go; public int Team; public NV3 Pos, Vel, Home; public float NextKick, Phase; }
+
+    static float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+
+    internal static void Enter()
+    {
+        if (root != null) { SetVisible(true); return; }
+        try
+        {
+            started = Time.unscaledTime;
+            angle = MathF.PI * 235f / 180f;
+            ScoreR = ScoreB = 0;
+            LastScorer = -1;
+            root = new GameObject("FIHSoccer Home World");
+            Object.DontDestroyOnLoad(root);
+            root.transform.position = Fx.V(Center);
+            arena = new Arena(Center);
+            try { Models.Spawn("menu", root.transform); }
+            catch (Exception e) { Plugin.Logger.LogWarning("home sky: " + e.Message); }
+            ball = new Ball(arena.BallStart, 0.75f) { GroundY = Center.Y };
+            MakeBots();
+            MakeCamera();
+            MakeSun();
+            kickoffUntil = Time.unscaledTime + 2f;
+            visible = true;
+            Plugin.Logger.LogInfo("home world ready");
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError("home world: " + e);
+            Destroy();
+        }
+    }
+
+    internal static void Destroy()
+    {
+        try
+        {
+            // only while the menu's scene still points at ours: after a load the new scene has its own sun
+            if (sun != null && RenderSettings.sun == sun) RenderSettings.sun = oldSun;
+        }
+        catch { /* the scene with the old sun may be gone */ }
+        arena?.Destroy();
+        ball?.Destroy();
+        if (root != null) Object.Destroy(root);
+        if (camGo != null) Object.Destroy(camGo);
+        if (sunGo != null) Object.Destroy(sunGo);
+        if (rt != null) { rt.Release(); Object.Destroy(rt); }
+        arena = null; ball = null; root = null; camGo = null; sunGo = null; cam = null; sun = null; rt = null; oldSun = null;
+        bots.Clear();
+        Effects.Clear();
+    }
+
+    /// Off while the game's own stage must show (customization) or in the classic menu: no camera, no sun.
+    internal static void SetVisible(bool on)
+    {
+        if (root == null || visible == on) return;
+        visible = on;
+        if (cam != null) cam.enabled = on;
+        if (sun != null) sun.enabled = on;
+        try
+        {
+            if (on && RenderSettings.sun == oldSun) RenderSettings.sun = sun;
+            else if (!on && RenderSettings.sun == sun) RenderSettings.sun = oldSun;
+        }
+        catch { }
+    }
+
+    static void MakeBots()
+    {
+        var mesh = Models.MeshOf(Models.Get("marker")[0]);
+        for (int team = 0; team < 2; team++)
+        {
+            var mat = Fx.Lit(team == 0 ? Arena.Red : Arena.Blue, null, 0.8f);
+            float side = team == 0 ? -1f : 1f;
+            for (int k = 0; k < 3; k++)
+            {
+                var go = new GameObject("FIHSoccer demo gem");
+                go.transform.SetParent(root.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                go.transform.localScale = new Vector3 { x = 2f, y = 2f, z = 2f };
+                var home = Center + new NV3(side * (5f + k * 7f), 1.7f, (k - 1) * 7f);
+                bots.Add(new Bot { Go = go, Team = team, Pos = home, Home = home, Phase = k + team * 3 });
+            }
+        }
+    }
+
+    static void MakeCamera()
+    {
+        camGo = new GameObject("FIHSoccer Home Camera");
+        Object.DontDestroyOnLoad(camGo);
+        camGo.hideFlags = HideFlags.HideAndDontSave;
+        cam = camGo.AddComponent<Camera>();
+        try
+        {
+            var data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = false;
+            data.antialiasing = AntialiasingMode.None;
+            data.renderShadows = true;
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("home camera URP data: " + e.Message); }
+        cam.fieldOfView = 50f;
+        cam.nearClipPlane = 0.3f;
+        cam.farClipPlane = 1600f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Fx.C(0.33f, 0.55f, 0.96f);
+        cam.cullingMask = ~(1 << 5); // not the UI layer
+        cam.depth = -50f;
+        Target();
+    }
+
+    /// The texture the home screen shows, the size of the screen (made again when the window changes size).
+    static void Target()
+    {
+        int w = Math.Max(640, Screen.width), h = Math.Max(360, Screen.height);
+        if (rt != null && rt.width == w && rt.height == h) return;
+        if (rt != null) { cam.targetTexture = null; rt.Release(); Object.Destroy(rt); }
+        rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { name = "FIHSoccer Home", hideFlags = HideFlags.HideAndDontSave, antiAliasing = 2 };
+        rt.Create();
+        cam.targetTexture = rt;
+    }
+
+    static void MakeSun()
+    {
+        sunGo = new GameObject("FIHSoccer Home Sun");
+        Object.DontDestroyOnLoad(sunGo);
+        sunGo.hideFlags = HideFlags.HideAndDontSave;
+        sun = sunGo.AddComponent<Light>();
+        sun.type = LightType.Directional;
+        sun.intensity = 1.25f;
+        sun.color = Fx.C(1f, 0.97f, 0.92f);
+        sun.shadows = LightShadows.Soft;
+        sun.shadowStrength = 0.8f;
+        sunGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
+        try { oldSun = RenderSettings.sun; RenderSettings.sun = sun; } catch { }
+    }
+
+    // ---------------------------------------------------------------- every frame
+
+    internal static void Tick(float dt)
+    {
+        if (root == null || !visible) return;
+        float now = Time.unscaledTime;
+        Target();
+        Camera_(dt, now);
+        Demo(dt, now);
+        ball.Tick(dt, now, cam);
+        arena.Tick(now);
+    }
+
+    internal static void FixedTick()
+    {
+        if (root == null || !visible) return;
+        arena.NetTouch(ball, Time.unscaledTime);
+    }
+
+    /// Orbits the pitch, aimed a little left of its centre so the pitch sits on the right, clear of the menu. A swoop
+    /// down at the start, and a little parallax with the mouse.
+    static void Camera_(float dt, float now)
+    {
+        float t = now - started;
+        angle += dt * 0.035f;
+        float k = Mathf.Clamp01(t / 3.5f);
+        k = 1f - (1f - k) * (1f - k) * (1f - k);
+        float radius = 88f + (50f - 88f) * k, height = 42f + (14f - 42f) * k;
+        float mx = 0f, my = 0f;
+        var mouse = Mouse.current;
+        if (mouse != null && Screen.width > 0)
+        {
+            var m = mouse.position.ReadValue();
+            mx = Mathf.Clamp(m.x / Screen.width * 2f - 1f, -1f, 1f);
+            my = Mathf.Clamp(m.y / Screen.height * 2f - 1f, -1f, 1f);
+        }
+        float a = angle + mx * 0.035f;
+        var pos = Center + new NV3(radius * MathF.Cos(a), height + my * 1.5f, radius * MathF.Sin(a));
+        var f = NV3.Normalize(Center - pos);
+        var right = NV3.Normalize(NV3.Cross(NV3.UnitY, f));
+        var target = Center + new NV3(0f, 2f, 0f) - right * 10f;
+        camGo.transform.position = Fx.V(pos);
+        camGo.transform.rotation = Quaternion.LookRotation(Fx.V(target - pos), Vector3.up);
+    }
+
+    /// The gems' match: the nearest gem of each team chases the ball and kicks it at the other goal (sometimes a fire
+    /// shot), the others keep their places, shifted with the ball. Goals: confetti, GOAL! on the boards, kickoff again.
+    static void Demo(float dt, float now)
+    {
+        var b = ball.Pos;
+        float r = ball.Radius;
+        Bot[] chaser = new Bot[2];
+        float[] best = { float.MaxValue, float.MaxValue };
+        foreach (var bot in bots)
+        {
+            var d = b - bot.Pos;
+            d.Y = 0f;
+            float l = d.LengthSquared();
+            if (l < best[bot.Team]) { best[bot.Team] = l; chaser[bot.Team] = bot; }
+        }
+        bool play = goalUntil < 0f && now > kickoffUntil;
+        foreach (var bot in bots)
+        {
+            float side = bot.Team == 0 ? 1f : -1f; // red attacks +X
+            var goal = Center + new NV3(side * Arena.L / 2f, 0f, 0f);
+            bool chasing = bot == chaser[bot.Team] && play;
+            NV3 target;
+            if (chasing)
+            {
+                var toGoal = goal - b;
+                toGoal.Y = 0f;
+                toGoal = toGoal.LengthSquared() > 0.01f ? NV3.Normalize(toGoal) : new NV3(side, 0f, 0f);
+                target = b - toGoal * (r + 1.0f);
+            }
+            else target = bot.Home + new NV3((b.X - Center.X) * 0.45f, 0f, (b.Z - bot.Home.Z) * 0.3f);
+            var want = target - bot.Pos;
+            want.Y = 0f;
+            float dist = want.Length();
+            var desired = dist > 0.01f ? want / dist * MathF.Min(chasing ? 9.5f : 6f, dist * 2.5f) : NV3.Zero;
+            bot.Vel += (desired - bot.Vel) * MathF.Min(1f, dt * 4f);
+            bot.Pos += bot.Vel * dt;
+            bot.Pos.X = Math.Clamp(bot.Pos.X, Center.X - Arena.L / 2f + 1f, Center.X + Arena.L / 2f - 1f);
+            bot.Pos.Z = Math.Clamp(bot.Pos.Z, Center.Z - Arena.W / 2f + 1f, Center.Z + Arena.W / 2f - 1f);
+            bot.Pos.Y = Center.Y + 1.7f + 0.12f * MathF.Sin(now * 3f + bot.Phase);
+            bot.Go.transform.position = Fx.V(bot.Pos);
+            bot.Go.transform.rotation = Quaternion.Euler(0f, (now * 120f + bot.Phase * 50f) % 360f, 0f);
+            if (chasing && now > bot.NextKick)
+            {
+                var flat = b - bot.Pos;
+                flat.Y = 0f;
+                if (flat.Length() < r + 1.4f && b.Y - Center.Y < 3.5f) Kick(bot, goal, now);
+            }
+        }
+
+        if (goalUntil < 0f)
+        {
+            int s = arena.Scored(b, r);
+            if (s >= 0)
+            {
+                if (s == 0) ScoreR++; else ScoreB++;
+                LastScorer = s;
+                LastGoalAt = now;
+                float side = s == 0 ? 1f : -1f;
+                Effects.Goal(s, Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
+                goalUntil = now + 3.2f;
+            }
+            else if (arena.Lost(b)) Reset(now);
+        }
+        else if (now >= goalUntil) { goalUntil = -1f; Reset(now); }
+
+        // the boards: GOAL! flashing in the scorer's colour, KICKOFF, FIRE SHOT, or the ticker
+        int row = 0;
+        var tint = Color.white;
+        if (goalUntil > now)
+        {
+            row = 1;
+            var c = LastScorer == 0 ? Arena.Red : Arena.Blue;
+            tint = ((int)(now * 5f) & 1) == 0 ? c : Color.Lerp(c, Color.white, 0.55f);
+        }
+        else if (kickoffUntil > now) row = 3;
+        else if (fireUntil > now) row = 2;
+        arena.LedOverride = row;
+        arena.LedTint = tint;
+    }
+
+    static void Kick(Bot bot, NV3 goal, float now)
+    {
+        var b = ball.Pos;
+        bool fire = rnd.NextDouble() < 0.22;
+        var aim = goal + new NV3(0f, R(0.8f, 2.6f), R(-3f, 3f));
+        var dir = NV3.Normalize(aim - b);
+        float speed = fire ? R(30f, 36f) : R(12f, 22f);
+        var v = dir * speed + new NV3(0f, fire ? 2f : R(2f, 5f), 0f);
+        ball.Launch(v, b - dir * ball.Radius);
+        bot.NextKick = now + R(0.7f, 1.3f);
+        if (fire) fireUntil = now + 2.2f;
+    }
+
+    static void Reset(float now)
+    {
+        ball.SetState(arena.BallStart, NV3.Zero, NV3.Zero);
+        foreach (var bot in bots) { bot.Pos = bot.Home; bot.Vel = NV3.Zero; }
+        kickoffUntil = now + 1.6f;
+    }
+}

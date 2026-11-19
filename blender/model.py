@@ -552,6 +552,10 @@ def export(coll, name):
     print(f"[model] {name}: {len(objs)} objects, ~{tris} triangles, glb {len(data) // 1024} KB, gz {os.path.getsize(gz) // 1024} KB")
 
 
+import menu  # noqa: E402
+C_MENU = menu.build(globals())
+export(C_MENU, "menu")
+C_MENU.hide_render = True  # only in the home screen pictures
 export(C_ARENA, "arena")
 export(C_GOAL, "goal")
 export(C_BALL, "ball")
@@ -580,12 +584,14 @@ mark_src = C_MARK.objects[0]
 ball_src.hide_render = True
 mark_src.hide_render = True
 
+menu.title(globals(), os.path.join(RES, "title.png"), GEIST)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "fihsoccer_models.blend"))
 
 if "--no-render" not in ARGS:
     import preview  # noqa: E402
     net_ob = next(o for o in C_GOAL.objects if o.name.startswith("Net"))
     pics = os.path.join(PRIV, "pics")
-    preview.render_all(scene, pics, TEX, {"M": M, "ball": ball_src, "marker": mark_src, "net": net_ob})
+    PICS = preview.render_all(scene, pics, TEX, {"M": M, "ball": ball_src, "marker": mark_src, "net": net_ob})
     preview.texture_sheet(TEX, pics)
+    preview.render_menu(PICS, os.path.join(PRIV, "process"), C_MENU)
 print("[model] DONE")

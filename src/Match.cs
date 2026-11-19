@@ -78,7 +78,7 @@ internal static class Match
     {
         Id = id; Host = host; Center = center; Minutes = minutes; BallSizeIndex = Math.Clamp(ballSize, 0, 2);
         Arena = new Arena(center);
-        Ball = new Ball(Arena.BallStart, BallSizes[BallSizeIndex]);
+        Ball = new Ball(Arena.BallStart, BallSizes[BallSizeIndex]) { GroundY = center.Y };
         Ball.Freeze(true);
         Exists = true;
         Joined = false;
@@ -157,6 +157,11 @@ internal static class Match
         SetPhase(Phase.Over, 6f);
         Ball?.Freeze(true);
         Hud.Final(ScoreR, ScoreB);
+        if (Joined)
+        {
+            Stats.Add(ref Stats.Matches);
+            if ((MyTeam == 0 && ScoreR > ScoreB) || (MyTeam == 1 && ScoreB > ScoreR)) Stats.Add(ref Stats.Wins);
+        }
         Notify();
     }
 
@@ -220,7 +225,7 @@ internal static class Match
         if (Joined && Phase == Phase.Live && Ball.TryKick(me, Now))
         {
             SendBall(true, Ball.LastHitSpeed);
-            if (Ball.LastHitSpeed > Plugin.FireSpeed.Value * 1.35f && Plugin.Fire.Value) Hud.Flash("FIRE SHOT!", Fx.C(1f, 0.55f, 0.1f));
+            if (Ball.LastHitSpeed > Plugin.FireSpeed.Value * 1.35f && Plugin.Fire.Value) { Hud.Flash("FIRE SHOT!", Fx.C(1f, 0.55f, 0.1f)); Stats.Add(ref Stats.FireShots); }
         }
         Arena.NetTouch(Ball, Now);
         // the reference game calls goals and rescues a lost ball
@@ -284,6 +289,7 @@ internal static class Match
         SetPhase(Phase.Goal, 3f);
         Ball.Burst(Ball.Pos, team == 0 ? Arena.Red : Arena.Blue, 120, 14f);
         Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
+        if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me) Stats.Add(ref Stats.Goals);
         float side = team == 0 ? 1f : -1f; // red scores in the +X goal
         Effects.Goal(team, Arena.Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
     }

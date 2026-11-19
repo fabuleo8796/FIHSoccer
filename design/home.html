@@ -1,0 +1,224 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FIH Soccer home screen</title>
+<style>
+@font-face { font-family: Geist; font-weight: 600; src: url('../src/Resources/Geist-SemiBold.ttf'); }
+@font-face { font-family: Geist; font-weight: 500; src: url('../src/Resources/Geist-Medium.ttf'); }
+:root {
+  --accent: #3DFF7A; --accentText: #062b14; --red: #FF3348; --green: #33FF66;
+  --teamRed: #FF2933; --teamBlue: #2673FF; --ink: rgba(255,255,255,.92); --dim: rgba(255,255,255,.55);
+  --glass: rgba(255,255,255,.10); --line: rgba(255,255,255,.16); --panel: rgba(8,14,26,.86);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0b1220; font-family: Geist, sans-serif; color: var(--ink); }
+.view { position: absolute; inset: 0; display: none; }
+.view.on { display: block; }
+.bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.scrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(4,8,18,.84) 0%, rgba(4,8,18,.6) 34%, rgba(4,8,18,0) 58%); }
+.scrim2 { position: absolute; left: 0; right: 0; bottom: 0; height: 220px; background: linear-gradient(0deg, rgba(4,8,18,.6), rgba(4,8,18,0)); }
+.abs { position: absolute; }
+.title { left: 92px; top: 60px; width: 660px; filter: drop-shadow(0 10px 24px rgba(0,0,0,.35)); }
+.tag { left: 116px; top: 338px; font-weight: 600; font-size: 18px; letter-spacing: .24em; color: rgba(255,255,255,.72); }
+.tag b { color: var(--accent); font-weight: 600; }
+.play { left: 112px; top: 404px; width: 560px; height: 104px; border-radius: 22px; background: var(--accent); color: var(--accentText);
+  box-shadow: 0 14px 40px rgba(61,255,122,.35), inset 0 -4px 0 rgba(0,0,0,.12); }
+.play .t { position: absolute; left: 34px; top: 14px; font-size: 50px; font-weight: 600; letter-spacing: .04em; }
+.play .s { position: absolute; left: 36px; top: 70px; font-size: 17px; font-weight: 500; opacity: .75; }
+.play .go { position: absolute; right: 22px; top: 22px; width: 60px; height: 60px; border-radius: 30px; background: rgba(6,43,20,.9); }
+.play .go:after { content: ""; position: absolute; left: 24px; top: 18px; border-left: 18px solid var(--accent); border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
+.btn { left: 112px; width: 560px; height: 66px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(12px); }
+.btn .t { position: absolute; left: 30px; top: 16px; font-size: 27px; font-weight: 600; letter-spacing: .03em; }
+.btn .r { position: absolute; right: 26px; top: 22px; font-size: 16px; font-weight: 500; color: var(--dim); letter-spacing: .08em; }
+.btn .bar { position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 2px; background: var(--accent); opacity: 0; }
+.btn.hover { transform: translateX(14px); background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.5); box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.btn.hover .bar { opacity: 1; }
+.btn.soccer { border-color: rgba(61,255,122,.55); }
+.btn.soccer .t { color: var(--accent); }
+.small { top: 900px; font-size: 18px; font-weight: 600; letter-spacing: .14em; color: var(--dim); }
+.hints { left: 112px; bottom: 40px; display: flex; gap: 26px; align-items: center; font-size: 16px; font-weight: 500; color: var(--dim); }
+.key { display: inline-block; padding: 5px 10px; margin-right: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: var(--ink); font-weight: 600; font-size: 14px; }
+.live { right: 48px; top: 40px; height: 52px; display: flex; align-items: center; gap: 0; border-radius: 14px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
+.live .dot { padding: 0 16px; font-size: 14px; letter-spacing: .16em; color: #fff; display: flex; align-items: center; gap: 8px; }
+.live .dot i { width: 10px; height: 10px; border-radius: 5px; background: var(--red); box-shadow: 0 0 10px var(--red); display: inline-block; }
+.live .tm { width: 70px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 26px; }
+.live .r { background: var(--teamRed); } .live .b { background: var(--teamBlue); }
+.live .clock { padding: 0 18px; font-size: 20px; color: var(--dim); }
+.card { right: 48px; bottom: 48px; width: 440px; height: 178px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
+.card .av { position: absolute; left: 24px; top: 24px; width: 64px; height: 64px; border-radius: 32px; background: linear-gradient(135deg, var(--red), var(--green)); font-size: 30px; font-weight: 600; display: flex; align-items: center; justify-content: center; color: #08130c; }
+.card .nm { position: absolute; left: 104px; top: 26px; font-size: 28px; font-weight: 600; }
+.card .st { position: absolute; left: 104px; top: 64px; font-size: 16px; font-weight: 500; color: var(--accent); }
+.card .stats { position: absolute; left: 24px; right: 24px; bottom: 20px; display: flex; justify-content: space-between; }
+.card .stats div { font-size: 13px; font-weight: 600; letter-spacing: .14em; color: var(--dim); }
+.card .stats b { display: block; font-size: 30px; color: var(--ink); letter-spacing: 0; margin-bottom: 2px; }
+.ver { right: 52px; bottom: 236px; font-size: 14px; font-weight: 500; color: var(--dim); letter-spacing: .1em; }
+/* soccer settings panel */
+.panel { right: 520px; top: 150px; width: 640px; height: 760px; border-radius: 26px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.panel h2 { position: absolute; left: 40px; top: 34px; font-size: 34px; font-weight: 600; }
+.panel h2 span { color: var(--accent); }
+.panel .x { position: absolute; right: 36px; top: 42px; font-size: 16px; color: var(--dim); font-weight: 500; }
+.sec { position: absolute; left: 40px; font-size: 14px; letter-spacing: .18em; font-weight: 600; color: var(--dim); }
+.seg { position: absolute; left: 40px; width: 560px; height: 52px; border-radius: 14px; background: rgba(255,255,255,.07); display: flex; padding: 4px; gap: 4px; }
+.seg div { flex: 1; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 600; color: var(--dim); }
+.seg div.on { background: var(--accent); color: var(--accentText); }
+.row { position: absolute; left: 40px; width: 560px; height: 40px; font-size: 20px; font-weight: 500; }
+.row .sw { position: absolute; right: 0; top: 4px; width: 58px; height: 32px; border-radius: 16px; background: rgba(255,255,255,.2); }
+.row .sw:after { content: ""; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 12px; background: #fff; }
+.row .sw.on { background: var(--accent); } .row .sw.on:after { left: 30px; }
+.row small { display: block; font-size: 14px; color: var(--dim); margin-top: 2px; }
+.done { position: absolute; left: 40px; bottom: 34px; width: 560px; height: 62px; border-radius: 16px; background: var(--accent); color: var(--accentText); font-size: 24px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+/* loading */
+.load .bg { filter: brightness(.45) saturate(1.1); }
+.load .logo { left: 630px; top: 250px; width: 660px; }
+.spin { left: 920px; top: 600px; width: 80px; height: 80px; border-radius: 40px; border: 6px solid rgba(255,255,255,.15); border-top-color: var(--accent); border-right-color: var(--red); }
+.load .msg { left: 0; right: 0; top: 712px; text-align: center; font-size: 30px; font-weight: 600; letter-spacing: .3em; }
+.load .tip { left: 0; right: 0; bottom: 80px; text-align: center; font-size: 20px; font-weight: 500; color: var(--dim); }
+.load .tip b { color: var(--accent); font-weight: 600; letter-spacing: .14em; margin-right: 10px; }
+.bars { position: absolute; inset: 0; overflow: hidden; }
+.bars div { position: absolute; top: -200px; bottom: -200px; width: 900px; transform: skewX(-18deg); }
+/* goal flash on the live bug */
+.goalbug { right: 48px; top: 104px; height: 44px; padding: 0 20px; border-radius: 12px; background: var(--teamBlue); font-size: 20px; font-weight: 600; letter-spacing: .2em; display: flex; align-items: center; }
+/* notes and wireframe */
+.notes { padding: 70px 90px; }
+.notes h1 { font-size: 44px; font-weight: 600; margin-bottom: 8px; } .notes h1 span { color: var(--accent); }
+.notes .sub { font-size: 20px; color: var(--dim); margin-bottom: 40px; font-weight: 500; }
+.cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 28px; }
+.box { background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 18px; padding: 26px 28px; }
+.box h3 { font-size: 16px; letter-spacing: .18em; color: var(--accent); margin-bottom: 16px; }
+.box p, .box li { font-size: 18px; line-height: 1.55; font-weight: 500; color: rgba(255,255,255,.85); }
+.box ul { list-style: none; } .box li:before { content: "— "; color: var(--dim); }
+.box code { font-family: Consolas, monospace; font-size: 16px; color: #9fd8ff; }
+.wire .w { position: absolute; border: 2px dashed rgba(255,255,255,.35); border-radius: 14px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.6); font-size: 18px; font-weight: 600; display: flex; align-items: center; justify-content: center; text-align: center; letter-spacing: .08em; }
+.wire .w.solid { border-style: solid; background: rgba(61,255,122,.12); border-color: rgba(61,255,122,.6); color: var(--accent); }
+.checker { position: absolute; inset: 0; background-color: #10182a; background-image: linear-gradient(45deg, #172238 25%, transparent 25%), linear-gradient(-45deg, #172238 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #172238 75%), linear-gradient(-45deg, transparent 75%, #172238 75%); background-size: 40px 40px; background-position: 0 0, 0 20px, 20px -20px, -20px 0; }
+.label { left: 90px; top: 60px; font-size: 22px; letter-spacing: .2em; color: var(--dim); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<!-- 01 research -->
+<div class="view" id="research">
+  <div class="notes">
+    <h1>Step 1 · How the game's menu is built</h1>
+    <div class="sub">Read from the game's own code (interop DLLs), FIH Sync's menu button, and the BepInEx log. The new home screen keeps every game function and replaces what you see.</div>
+    <div class="cols">
+      <div class="box"><h3>SCENES</h3><ul>
+        <li><code>Scene_MainMenu</code>: the home screen</li>
+        <li><code>Scene_Gameplay</code>: the world (all 11 areas)</li>
+        <li>Loaded by <code>SceneLoadManager</code>, with its own fade and loading text</li></ul></div>
+      <div class="box"><h3>THE MENU'S PIECES</h3><ul>
+        <li><code>MainMenuManager</code>: save slots, lobby browser, Exit button, panel manager</li>
+        <li><code>UIPanelManager</code>: a stack of panels; <code>firstPanel</code> is the home column</li>
+        <li><code>StartGameManager</code>: save slots, multiplayer slot, map, difficulty, Start</li>
+        <li><code>MenuLobbiesManager</code>: the Join lobby browser</li></ul></div>
+      <div class="box"><h3>THE HOME BUTTONS</h3><ul>
+        <li>Named <code>MainMenuUI_MainButton_*</code> (Settings, Exit, …)</li>
+        <li>Font: <code>Bungee-Regular SDF</code></li>
+        <li>A 3D stage behind them (<code>MainMenuEnvironmentManager</code>: your Flippy and skins)</li></ul></div>
+      <div class="box"><h3>THE PLAN</h3><ul>
+        <li>Hide the home column (not delete it): its buttons still work</li>
+        <li>Our buttons press the game's own buttons, so saves, lobbies and settings stay the game's</li>
+        <li>Our 3D world renders to a texture placed behind the game's panels</li></ul></div>
+      <div class="box"><h3>PLAY → SOCCER</h3><ul>
+        <li>Play opens the game's save slots (single or multiplayer)</li>
+        <li>While the world loads: our loading screen over the live pitch</li>
+        <li>In the world: the match starts by itself, you're teleported to the pitch</li></ul></div>
+      <div class="box"><h3>SAFETY</h3><ul>
+        <li>Classic menu button (and a switch) for speedruns</li>
+        <li>Anything missing → the normal menu comes back, and the log says why</li>
+        <li>First run writes a report of the menu's structure</li></ul></div>
+    </div>
+  </div>
+</div>
+
+<!-- 02 wireframe -->
+<div class="view wire" id="wire">
+  <div class="abs label">STEP 2 · WIREFRAME (1920 × 1080)</div>
+  <div class="w" style="left:960px;top:0;width:960px;height:1080px;border-style:dotted;">3D WORLD · LIVE DEMO MATCH<br>(the pitch sits on the right, the camera orbits)</div>
+  <div class="w solid" style="left:92px;top:100px;width:660px;height:230px;">TITLE (3D render)</div>
+  <div class="w" style="left:112px;top:338px;width:560px;height:30px;font-size:14px;">TAGLINE</div>
+  <div class="w solid" style="left:112px;top:404px;width:560px;height:104px;">PLAY</div>
+  <div class="w" style="left:112px;top:530px;width:560px;height:66px;">JOIN A LOBBY</div>
+  <div class="w" style="left:112px;top:606px;width:560px;height:66px;">CUSTOMIZE</div>
+  <div class="w" style="left:112px;top:682px;width:560px;height:66px;">SETTINGS</div>
+  <div class="w" style="left:112px;top:758px;width:560px;height:66px;">SOCCER SETTINGS</div>
+  <div class="w" style="left:112px;top:892px;width:330px;height:40px;font-size:14px;">CLASSIC MENU · QUIT</div>
+  <div class="w" style="left:112px;top:1000px;width:640px;height:40px;font-size:14px;">KEY HINTS</div>
+  <div class="w" style="left:1432px;top:40px;width:440px;height:52px;font-size:14px;">LIVE DEMO SCORE</div>
+  <div class="w" style="left:1432px;top:854px;width:440px;height:178px;">PLAYER CARD<br>name · goals · matches · fire shots</div>
+</div>
+
+<!-- 05 title -->
+<div class="view" id="title">
+  <div class="checker"></div>
+  <div class="abs label">STEP 4 · THE TITLE, RENDERED IN BLENDER (transparent PNG)</div>
+  <img class="abs" src="../src/Resources/title.png" style="left:410px;top:250px;width:1100px;">
+</div>
+
+<!-- 06 home, 07 hover + panel, 08 goal -->
+<div class="view" id="home">
+  <div class="bg" id="homebg" style="background-image:url('../_private/process/04_menu_background.png')"></div>
+  <div class="scrim"></div><div class="scrim2"></div>
+  <img class="abs title" src="../src/Resources/title.png">
+  <div class="abs tag">A <b>FLIPPING IS HARD</b> MOD · BY FABULEO</div>
+  <div class="abs play"><div class="t">PLAY</div><div class="s">Pick a save · the match starts on the pitch</div><div class="go"></div></div>
+  <div class="abs btn" id="b1" style="top:530px"><div class="bar"></div><div class="t">JOIN A LOBBY</div><div class="r">FRIENDS</div></div>
+  <div class="abs btn" style="top:606px"><div class="bar"></div><div class="t">CUSTOMIZE</div><div class="r">SKINS</div></div>
+  <div class="abs btn" style="top:682px"><div class="bar"></div><div class="t">SETTINGS</div><div class="r">GAME</div></div>
+  <div class="abs btn soccer" id="b4" style="top:758px"><div class="bar"></div><div class="t">SOCCER SETTINGS</div><div class="r">MATCH · BALL</div></div>
+  <div class="abs small" style="left:116px">CLASSIC MENU</div>
+  <div class="abs small" style="left:330px">QUIT</div>
+  <div class="abs hints"><span><span class="key">INSERT</span>Soccer menu in game</span><span><span class="key">SPACE</span><span class="key">SPACE</span>Double jump</span><span><span class="key">ESC</span>Back</span></div>
+  <div class="abs live"><div class="dot"><i></i>LIVE</div><div class="tm r" id="lr">2</div><div class="tm b" id="lb">1</div><div class="clock">DEMO</div></div>
+  <div class="abs goalbug" id="goalbug" style="display:none">GOAL · BLUE</div>
+  <div class="abs ver">FIH SOCCER 0.2.0</div>
+  <div class="abs card"><div class="av">F</div><div class="nm">Fabuleo8796</div><div class="st">● Ready to play</div>
+    <div class="stats"><div><b>12</b>GOALS</div><div><b>3</b>MATCHES</div><div><b>7</b>FIRE SHOTS</div><div><b>4</b>WINS</div></div></div>
+  <div class="abs panel" id="panel" style="display:none">
+    <h2><span>SOCCER</span> SETTINGS</h2><div class="x">ESC closes</div>
+    <div class="sec" style="top:116px">MATCH LENGTH</div>
+    <div class="seg" style="top:146px"><div>3 min</div><div class="on">5 min</div><div>10 min</div></div>
+    <div class="sec" style="top:224px">BALL</div>
+    <div class="seg" style="top:254px"><div class="on">Normal</div><div>Big</div><div>Mega</div></div>
+    <div class="sec" style="top:340px">GAMEPLAY</div>
+    <div class="row" style="top:372px">Double jump on the pitch<div class="sw on"></div></div>
+    <div class="row" style="top:424px">Fire on fast balls<div class="sw on"></div></div>
+    <div class="sec" style="top:500px">HOME SCREEN</div>
+    <div class="row" style="top:532px">Start a match when I play<small>Off: you land in the world, Insert starts one</small><div class="sw on"></div></div>
+    <div class="row" style="top:604px">Soccer home screen<small>Off: the classic Flipping is Hard menu</small><div class="sw on"></div></div>
+    <div class="done">DONE</div>
+  </div>
+</div>
+
+<!-- 09 loading -->
+<div class="view load" id="loading">
+  <div class="bg" style="background-image:url('../_private/process/04_menu_background.png')"></div>
+  <img class="abs logo" src="../src/Resources/title.png">
+  <div class="abs spin"></div>
+  <div class="abs msg">LOADING THE PITCH</div>
+  <div class="abs tip"><b>TIP</b>Hit the ball harder to set it on fire. Space in the air for a double jump.</div>
+</div>
+
+<!-- 10 transition -->
+<div class="view" id="wipe">
+  <div class="bg" style="background-image:url('../_private/process/04_menu_background.png')"></div>
+  <div class="scrim"></div>
+  <img class="abs title" src="../src/Resources/title.png">
+  <div class="bars">
+    <div style="left:-260px;background:#FF3348"></div>
+    <div style="left:520px;background:#0b1220"></div>
+    <div style="left:1240px;background:#33FF66;width:520px"></div>
+  </div>
+  <img class="abs" src="../src/Resources/title.png" style="left:700px;top:330px;width:520px;">
+</div>
+
+<script>
+const v = (location.hash || '#home').slice(1);
+const id = ['hover','goal'].includes(v) ? 'home' : v;
+document.getElementById(id).classList.add('on');
+if (v === 'hover') { document.getElementById('b1').classList.add('hover'); document.getElementById('panel').style.display = 'block'; }
+if (v === 'goal') { document.getElementById('homebg').style.backgroundImage = "url('../_private/process/05_menu_background_goal.png')"; document.getElementById('goalbug').style.display = 'flex'; document.getElementById('lb').textContent = '2'; }
+</script>
+</body>
+</html>

@@ -64,7 +64,7 @@ internal static class Fx
                 case 0:
                     glowStep = 3;
                     glow = FindShader("FlippyAuras/Glow");
-                    if (glow != null) { Plugin.Logger.LogInfo("glow shader: Flippy Auras' one is loaded, using it"); return; }
+                    if (glow != null) { Plugin.Logger.LogInfo("glow shader: Flippy Auras' one is loaded, using it"); UpgradeGlow(); return; }
                     var path = Path.Combine(Plugin.Folder, "fihsoccer_glow");
                     if (!File.Exists(path)) throw new Exception("missing " + path);
                     bundleLoad = AssetBundle.LoadFromFileAsync(path);
@@ -85,7 +85,7 @@ internal static class Fx
                     var assets = shaderLoad.allAssets;
                     shaderLoad = null;
                     glow = assets != null && assets.Length > 0 ? assets[0].TryCast<Shader>() : null;
-                    if (glow != null) { glow.hideFlags = HideFlags.HideAndDontSave; Plugin.Logger.LogInfo("glow shader loaded: " + glow.name); }
+                    if (glow != null) { glow.hideFlags = HideFlags.HideAndDontSave; Plugin.Logger.LogInfo("glow shader loaded: " + glow.name); UpgradeGlow(); }
                     break;
             }
         }
@@ -125,16 +125,40 @@ internal static class Fx
         return m;
     }
 
+    static readonly List<(Material m, bool additive)> waitingForGlow = new();
+
+    /// The glow material; made before the glow shader is ready (the home screen comes first), it starts on the sprite
+    /// shader and moves to the glow shader once that loads.
     internal static Material Glow(Texture2D texture, bool additive)
     {
         var shader = glow != null ? glow : UnlitShader;
         var m = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        if (glow == null) waitingForGlow.Add((m, additive));
+        GlowSettings(m, texture, additive);
+        return m;
+    }
+
+    static void GlowSettings(Material m, Texture2D texture, bool additive)
+    {
         m.mainTexture = texture;
         if (m.HasProperty("_Intensity")) m.SetFloat("_Intensity", additive ? 1.6f : 1f);
         if (m.HasProperty("_Additive")) m.SetFloat("_Additive", additive ? 1f : 0f);
         if (m.HasProperty("_Billboard")) m.SetFloat("_Billboard", 0f); // we turn the quads ourselves
         m.renderQueue = 3100;
-        return m;
+    }
+
+    static void UpgradeGlow()
+    {
+        if (glow == null) return;
+        foreach (var (m, additive) in waitingForGlow)
+        {
+            if (m == null) continue;
+            var tex = m.mainTexture != null ? m.mainTexture.TryCast<Texture2D>() : null;
+            m.shader = glow;
+            GlowSettings(m, tex, additive);
+        }
+        if (waitingForGlow.Count > 0) Plugin.Logger.LogInfo($"moved {waitingForGlow.Count} effect materials to the glow shader");
+        waitingForGlow.Clear();
     }
 
     internal static void Paint(Material m, Color c)
@@ -178,7 +202,7 @@ internal static class Fx
         return t;
     }
 
-    static Texture2D Embedded(string resource, bool clamp)
+    internal static Texture2D EmbeddedTexture(string resource, bool clamp)
     {
         try
         {
@@ -199,10 +223,10 @@ internal static class Fx
     internal const int Dot = 0, Flame = 1, Spark = 2, Puff = 3, Ring = 4, Confetti = 5, Ember = 6, Streak = 7, Blade = 8;
 
     /// The effect sprites made in Blender (fx_atlas.png, 4 x 4 cells), or the old code-drawn ones if that fails.
-    internal static Texture2D Atlas => atlas ??= Embedded("fx_atlas.png", true) ?? CodeAtlas();
+    internal static Texture2D Atlas => atlas ??= EmbeddedTexture("fx_atlas.png", true) ?? CodeAtlas();
 
     /// The ball's trail strip (fx_trail.png): fire on the top half, air on the bottom half.
-    internal static Texture2D TrailTexture => trail ??= Embedded("fx_trail.png", false) ?? Atlas;
+    internal static Texture2D TrailTexture => trail ??= EmbeddedTexture("fx_trail.png", false) ?? Atlas;
 
     /// 4x4 cells of 64 px: a soft dot, a flame tongue, a spark star, a smoke puff, a ring.
     static Texture2D CodeAtlas() => Texture(256, 256, (x, y) =>

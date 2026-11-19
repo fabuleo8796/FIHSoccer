@@ -418,12 +418,87 @@ def render_all(scene, out, tex, models):
         dust.append((p, 0.7 + 0.4 * rnd.random(), 3, (0.78, 0.74, 0.62, 0.32), rnd.uniform(0, 6)))
     P.sprites("dust", dust, "blend")
     P.shoot("09_bounce")
+    return P
+
+
+def menu_camera(theta, radius=50.0, height=14.0, shift=10.0):
+    """The home screen's camera (the same maths as the mod's MenuScene): orbiting the pitch, aimed a little left of
+    the centre so the pitch sits on the right of the screen, clear of the menu."""
+    pos = Vector((radius * math.cos(theta), radius * math.sin(theta), height))
+    f = (Vector((0, 0, 0)) - pos).normalized()
+    right = f.cross(Vector((0, 0, 1))).normalized()
+    return pos, Vector((0, 0, 2.0)) - right * shift
+
+
+def render_menu(P, out, menu_coll):
+    """The home screen's world: wide establishing shot, then the exact menu framing (clean, and at a goal)."""
+    P.out = out
+    os.makedirs(out, exist_ok=True)
+    menu_coll.hide_render = False
+    # the mod's home-screen camera has no post-processing: no tonemapping, no bloom
+    P.scene.view_settings.view_transform = 'Standard'
+    P.scene.view_settings.look = 'None'
+    P.scene.eevee.use_bloom = False
+    P.sun.data.shadow_cascade_max_distance = 120
+    P.cam.data.clip_end = 1500
+    rnd = random.Random(9)
+    M = P.M
+    red_mats, blue_mats = {"Team": M["PrevRed"]}, {"Team": M["Team"]}
+
+    def ball_at(pos, r=0.75):
+        return P.place(P.ball, Matrix.Translation(pos) @ Matrix.Rotation(0.7, 4, 'Z') @ Matrix.Scale(r, 4))
+
+    def gems(ball_pos):
+        for team, mats, base in ((0, red_mats, Vector((-6, 0, 0))), (1, blue_mats, Vector((6, 0, 0)))):
+            for k, off in enumerate(((-3.0, -4.0), (-1.0, 3.5), (2.5, -1.0))):
+                p = ball_pos + base * (0.6 + 0.25 * k) + Vector((off[0] * (1 if team else -1), off[1], 1.6 + 0.15 * k))
+                P.place(P.marker, Matrix.Translation(p) @ Matrix.Rotation(k * 0.9 + team, 4, 'Z') @ Matrix.Scale(2.0, 4), mats)
+
+    # establishing shot: the island in its sky, clouds, far islands
+    P.begin()
+    P.led_state(0, (1, 1, 1), 0.2)
+    ball_at((0, 0, 0.75))
+    P.look((-95, -120, 38), (0, 0, -6), 30)
+    P.shoot("03_menu_world")
+
+    # the menu framing, clean
+    P.begin()
+    pos, target = menu_camera(math.radians(235))
+    P.look(tuple(pos), tuple(target), 24)
+    bp = Vector((-3.0, 2.0, 0.75))
+    ball_at(bp)
+    gems(bp)
+    P.shoot("04_menu_background")
+
+    # the menu framing at a demo goal: GOAL! on the boards, confetti, fireworks
+    P.begin()
+    pos, target = menu_camera(math.radians(205))
+    P.look(tuple(pos), tuple(target), 24)
+    P.led_state(1, (0.15, 0.45, 1.0), 0.05)
+    ball_at((27.6, 0.6, 1.2))
+    conf = []
+    cols = [(0.15, 0.45, 1.0), (0.53, 0.70, 1.0), (1, 1, 1), (1.0, 0.85, 0.3)]
+    for i in range(320):
+        p = Vector((rnd.uniform(14, 30), rnd.uniform(-10, 10), rnd.uniform(0.6, 12)))
+        conf.append((p, 0.16 + 0.06 * rnd.random(), 5, (*cols[i % 4], 1.0), rnd.uniform(0, 6.28), math.cos(rnd.uniform(0, 6.28))))
+    P.sprites("confetti", conf, "lit")
+    fw = []
+    for cx, cy, cz, rad in ((20.0, -5.0, 11.0, 3.4), (24.0, 4.0, 13.0, 3.8)):
+        for i in range(110):
+            d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+            for k in range(3):
+                c = (0.15, 0.45, 1.0) if i % 3 else (1, 1, 1)
+                fw.append((Vector((cx, cy, cz)) + d * rad * (1 - k * 0.07) + Vector((0, 0, -0.25 * k)), 0.2 - 0.05 * k, 6, (*c, 0.9 - 0.25 * k), 0.0))
+        fw.append((Vector((cx, cy, cz)), rad * 1.15, 4, (0.15, 0.45, 1.0, 0.35), 0.0))
+    P.sprites("fireworks", fw, "add", 3.0)
+    P.shoot("05_menu_background_goal")
+    P.led_state(0, (1, 1, 1), 0.2)
 
 
 def texture_sheet(tex, out):
     """Every texture side by side on a dark card (the alpha ones over a checker)."""
     def load(path):
-        img = bpy.data.images.load(path, check_existing=True)
+        img = bpy.data.images.load(path, check_existing=False)  # a copy: removing a shared one blanks the materials
         w, h = img.size
         px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
         bpy.data.images.remove(img)

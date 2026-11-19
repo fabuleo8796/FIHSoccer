@@ -321,6 +321,22 @@ def fx_trail():
     return out
 
 
+def sky():
+    """The home screen's sky, by elevation: v 0 straight down, 0.5 the horizon, 1 straight up."""
+    h = 256
+    v = (np.arange(h, dtype=F) + 0.5) / h
+    e = (v - 0.5) * 180.0  # degrees
+    below, horizon = np.array([0.36, 0.52, 0.84], F), np.array([0.58, 0.78, 1.0], F)
+    mid, zenith = np.array([0.30, 0.54, 0.98], F), np.array([0.09, 0.22, 0.72], F)
+    a = smooth(-25, 0, e)[:, None]
+    b = smooth(0, 22, e)[:, None]
+    c = smooth(22, 85, e)[:, None]
+    col = below * (1 - a) + horizon * a
+    col = col * (1 - b) + mid * b
+    col = col * (1 - c) + zenith * c
+    return np.repeat(col[:, None, :], 8, axis=1)
+
+
 def make_all(font, models_dir, res_dir):
     tex = os.path.join(models_dir, "tex")
     os.makedirs(tex, exist_ok=True)
@@ -332,6 +348,7 @@ def make_all(font, models_dir, res_dir):
         "ball_logo": os.path.join(tex, "ball_logo.png"),
         "fx_atlas": os.path.join(res_dir, "fx_atlas.png"),
         "fx_trail": os.path.join(res_dir, "fx_trail.png"),
+        "sky": os.path.join(tex, "sky.png"),
     }
     save(grass(), paths["grass"], 'JPEG', 86)
     save(rock(), paths["rock"], 'JPEG', 84)
@@ -340,4 +357,5 @@ def make_all(font, models_dir, res_dir):
     save(ball_logo(font), paths["ball_logo"], 'PNG')
     save(fx_atlas(), paths["fx_atlas"], 'PNG')
     save(fx_trail(), paths["fx_trail"], 'PNG')
+    save(sky(), paths["sky"], 'PNG')
     return paths

@@ -18,11 +18,11 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.1.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.2.0";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch;
     internal static ConfigEntry<float> FireSpeed, KickPower;
 
     public override void Load()
@@ -35,6 +35,9 @@ public class Plugin : BasePlugin
         Fire = Config.Bind("Soccer", "FireEffects", true, "The ball catches fire when it flies fast.");
         FireSpeed = Config.Bind("Soccer", "FireSpeed", 16f, "Ball speed (m/s) where the fire starts.");
         KickPower = Config.Bind("Soccer", "KickPower", 1.25f, "How hard Flippy hits the ball (1 = plain bounce).");
+        SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
+        AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");
+        Stats.Load();
 
         Net.Resolve();
         Match.Changed += Menu.MarkDirty;

@@ -15,7 +15,7 @@ public class SoccerDriver : MonoBehaviour
     float started;
     bool usedDouble;
     float airSince;
-    static bool loggedError;
+    static bool loggedError, loggedHome;
 
     void Start()
     {
@@ -30,6 +30,8 @@ public class SoccerDriver : MonoBehaviour
 
     void FixedUpdate()
     {
+        try { MenuScene.FixedTick(); }
+        catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("home physics: " + e); } }
         try { Match.FixedTick(); }
         catch (Exception e) { if (!loggedError) { loggedError = true; Plugin.Logger.LogError("soccer physics: " + e); } }
     }
@@ -43,17 +45,34 @@ public class SoccerDriver : MonoBehaviour
         if (Match.Exists || Time.unscaledTime - started > 20f) Fx.TickGlow();
         var kb = Keyboard.current;
         var mouse = Mouse.current;
-        if (kb != null && kb[Plugin.MenuKey.Value].wasPressedThisFrame) Menu.Toggle();
+        Home();
+        if (kb != null && kb[Plugin.MenuKey.Value].wasPressedThisFrame && !MenuHook.InMenu && !LoadScreen.Showing) Menu.Toggle();
         if (Menu.IsOpen && kb != null && kb.escapeKey.wasPressedThisFrame) Menu.Toggle();
         GameControls.Tick(kb, mouse);
         var cam = Camera.main;
         Match.Tick(cam);
-        Effects.Tick(Time.deltaTime, cam);
+        Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);
         Menu.Tick();
         Hud.Tick();
         Hud.Markers(cam);
         Ui.Tick();
         DoubleJump(kb);
+    }
+
+    /// The home screen: the menu hook, its 3D world, its UI, the loading screen. Kept apart, so a failure there
+    /// never stops the match code (kit trap 27).
+    [HideFromIl2Cpp]
+    void Home()
+    {
+        try
+        {
+            float dt = Time.unscaledDeltaTime;
+            MenuHook.Tick();
+            MenuScene.Tick(dt);
+            HomeUI.Tick(dt);
+            LoadScreen.Tick();
+        }
+        catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("home screen: " + e); } }
     }
 
     /// Space again in the air (once, until you touch something), only on the pitch.

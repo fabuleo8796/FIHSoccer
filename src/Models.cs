@@ -134,7 +134,7 @@ internal static class Models
         return t;
     }
 
-    static readonly HashSet<string> noShadow = new() { "Net", "Line", "Grass", "TeamLight", "Rail", "LedScreen" };
+    static readonly HashSet<string> noShadow = new() { "Net", "Line", "Grass", "TeamLight", "Rail", "LedScreen", "Sky", "Cloud", "IslandGrass", "IslandRock" }; // a closed sky dome casting shadows would darken the whole pitch
 
     /// Every part of the model as a child of parent (at its origin). unique: parts that get their own mesh copy.
     internal static List<(Part part, MeshFilter filter)> Spawn(string name, Transform parent, Color? team = null, Func<Part, bool> unique = null)
