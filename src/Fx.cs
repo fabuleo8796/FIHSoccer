@@ -115,6 +115,16 @@ internal static class Fx
         return m;
     }
 
+    /// Opaque, unlit, textured (the LED screens): URP's Unlit, which draws in the normal opaque pass.
+    internal static Material UnlitOpaque(Color color, Texture2D texture)
+    {
+        var shader = FindShader("Universal Render Pipeline/Unlit", "Unlit/Texture", "Sprites/Default");
+        var m = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        Paint(m, color);
+        if (texture != null) { m.mainTexture = texture; if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", texture); }
+        return m;
+    }
+
     internal static Material Glow(Texture2D texture, bool additive)
     {
         var shader = glow != null ? glow : UnlitShader;
@@ -153,11 +163,49 @@ internal static class Fx
     internal static Color32 C32(float r, float g, float b, float a = 1f) =>
         new Color32((byte)(Mathf.Clamp01(r) * 255), (byte)(Mathf.Clamp01(g) * 255), (byte)(Mathf.Clamp01(b) * 255), (byte)(Mathf.Clamp01(a) * 255));
 
-    static Texture2D atlas;
-    internal const int Dot = 0, Flame = 1, Spark = 2, Puff = 3, Ring = 4;
+    /// A PNG/JPEG (from Blender) as a texture with mipmaps.
+    internal static Texture2D TextureFromFile(byte[] file, string name, int aniso, bool clamp = false)
+    {
+        var rgba = Picture.Decode(file, out int w, out int h);
+        var px = new Color32[w * h];
+        for (int i = 0, k = 0; i < px.Length; i++, k += 4) px[i] = new Color32 { r = rgba[k], g = rgba[k + 1], b = rgba[k + 2], a = rgba[k + 3] };
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = name, hideFlags = HideFlags.HideAndDontSave };
+        t.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Trilinear;
+        t.anisoLevel = aniso;
+        t.SetPixels32(px);
+        t.Apply(true, true);
+        return t;
+    }
+
+    static Texture2D Embedded(string resource, bool clamp)
+    {
+        try
+        {
+            using var s = typeof(Fx).Assembly.GetManifestResourceStream(resource);
+            if (s == null) return null;
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return TextureFromFile(ms.ToArray(), "FIHSoccer " + resource, 1, clamp);
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning($"{resource}: {e.Message}");
+            return null;
+        }
+    }
+
+    static Texture2D atlas, trail;
+    internal const int Dot = 0, Flame = 1, Spark = 2, Puff = 3, Ring = 4, Confetti = 5, Ember = 6, Streak = 7, Blade = 8;
+
+    /// The effect sprites made in Blender (fx_atlas.png, 4 x 4 cells), or the old code-drawn ones if that fails.
+    internal static Texture2D Atlas => atlas ??= Embedded("fx_atlas.png", true) ?? CodeAtlas();
+
+    /// The ball's trail strip (fx_trail.png): fire on the top half, air on the bottom half.
+    internal static Texture2D TrailTexture => trail ??= Embedded("fx_trail.png", false) ?? Atlas;
 
     /// 4x4 cells of 64 px: a soft dot, a flame tongue, a spark star, a smoke puff, a ring.
-    internal static Texture2D Atlas => atlas ??= Texture(256, 256, (x, y) =>
+    static Texture2D CodeAtlas() => Texture(256, 256, (x, y) =>
     {
         int cell = x / 64 + (y / 64) * 4;
         float u = (x % 64 + 0.5f) / 64f * 2f - 1f, v = (y % 64 + 0.5f) / 64f * 2f - 1f;
@@ -324,7 +372,7 @@ internal sealed class Particles
     readonly Il2CppStructArray<Vector3> pos;
     readonly Il2CppStructArray<Vector2> uv;
     readonly Il2CppStructArray<Color32> col;
-    readonly NV3[] p, v;
+    readonly NV3[] p, v, face;
     readonly float[] age, life, size, spin, grow;
     readonly Color[] c0, c1;
     readonly int[] cell;
@@ -341,7 +389,7 @@ internal sealed class Particles
         uv = new Il2CppStructArray<Vector2>(cap * 4);
         col = new Il2CppStructArray<Color32>(cap * 4);
         var tri = new Il2CppStructArray<int>(cap * 6);
-        p = new NV3[cap]; v = new NV3[cap];
+        p = new NV3[cap]; v = new NV3[cap]; face = new NV3[cap];
         age = new float[cap]; life = new float[cap]; size = new float[cap]; spin = new float[cap]; grow = new float[cap];
         c0 = new Color[cap]; c1 = new Color[cap]; cell = new int[cap]; alive = new bool[cap];
         for (int i = 0; i < cap; i++)
@@ -365,9 +413,13 @@ internal sealed class Particles
         mr.receiveShadows = false;
     }
 
-    /// grow: 0 = shrink away, 1 = swell then shrink (flames).
-    public void Spawn(NV3 position, NV3 velocity, float lifetime, float sz, Color from, Color to, int atlasCell, float spinSpeed = 0f, float growShrink = 0f)
+    internal const float Shrink = 0f, Swell = 1f, Expand = 2f, Flutter = 3f;
+
+    /// grow: Shrink away, Swell then shrink (flames), Expand (rings), Flutter (confetti flipping). facing: zero faces the
+    /// camera, otherwise the quad lies flat across that direction (rings on the grass, shockwaves).
+    public void Spawn(NV3 position, NV3 velocity, float lifetime, float sz, Color from, Color to, int atlasCell, float spinSpeed = 0f, float growShrink = 0f, NV3 facing = default)
     {
+        face[next] = facing.LengthSquared() > 1e-6f ? NV3.Normalize(facing) : NV3.Zero;
         int i = next;
         next = (next + 1) % cap;
         if (!alive[i]) Alive++;
@@ -384,6 +436,7 @@ internal sealed class Particles
 
     public void Step(float dt, NV3 accel, float drag, Camera cam)
     {
+        if (Alive == 0 && !Go.activeSelf) return; // nothing to move or hide
         var right = cam != null ? Fx.N(cam.transform.right) : NV3.UnitX;
         var up = cam != null ? Fx.N(cam.transform.up) : NV3.UnitY;
         float keep = MathF.Max(0f, 1f - drag * dt);
@@ -405,13 +458,25 @@ internal sealed class Particles
             v[i] = (v[i] + accel * dt) * keep;
             p[i] += v[i] * dt;
             float t = age[i] / life[i];
-            float s = grow[i] > 0.5f ? size[i] * MathF.Pow(MathF.Sin(MathF.PI * MathF.Min(1f, t * 1.1f)), 0.6f) : size[i] * (1f - t * t);
-            float a = MathF.Min(1f, t * 10f) * (1f - t * t * t);
+            float mode = grow[i];
+            float s = mode > 2.5f ? size[i]
+                : mode > 1.5f ? size[i] * (0.12f + 0.88f * (1f - (1f - t) * (1f - t) * (1f - t)))
+                : mode > 0.5f ? size[i] * MathF.Pow(MathF.Sin(MathF.PI * MathF.Min(1f, t * 1.1f)), 0.6f)
+                : size[i] * (1f - t * t);
+            float a = mode > 1.5f && mode < 2.5f ? (1f - t) * (1f - t) : MathF.Min(1f, t * 10f) * (1f - t * t * t);
             Color f = c0[i], g = c1[i];
             var c32 = Fx.C32(f.r + (g.r - f.r) * t, f.g + (g.g - f.g) * t, f.b + (g.b - f.b) * t, (f.a + (g.a - f.a) * t) * a);
             float ang = spin[i] * age[i], cs = MathF.Cos(ang) * s, sn = MathF.Sin(ang) * s;
-            var ax = right * cs + up * sn;
-            var ay = up * cs - right * sn;
+            NV3 e1 = right, e2 = up;
+            if (face[i] != NV3.Zero)
+            {
+                var fn = face[i];
+                e1 = NV3.Normalize(NV3.Cross(fn, MathF.Abs(fn.Y) < 0.9f ? NV3.UnitY : NV3.UnitX));
+                e2 = NV3.Cross(fn, e1);
+            }
+            var ax = e1 * cs + e2 * sn;
+            var ay = e2 * cs - e1 * sn;
+            if (mode > 2.5f) ax *= MathF.Cos(age[i] * (3f + MathF.Abs(spin[i])) + i); // confetti flipping over
             pos[k] = Fx.V(p[i] - ax - ay);
             pos[k + 1] = Fx.V(p[i] + ax - ay);
             pos[k + 2] = Fx.V(p[i] + ax + ay);

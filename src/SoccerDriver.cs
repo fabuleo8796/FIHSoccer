@@ -48,6 +48,7 @@ public class SoccerDriver : MonoBehaviour
         GameControls.Tick(kb, mouse);
         var cam = Camera.main;
         Match.Tick(cam);
+        Effects.Tick(Time.deltaTime, cam);
         Menu.Tick();
         Hud.Tick();
         Hud.Markers(cam);
@@ -76,5 +77,6 @@ public class SoccerDriver : MonoBehaviour
         v += fwd * 2.5f;
         me.rb.linearVelocity = Fx.V(v);
         Ball.Burst(Fx.N(me.transform.position) - new NV3(0, 0.6f, 0), Fx.C(0.85f, 0.95f, 1f), 18, 3.5f);
+        Effects.DoubleJump(Fx.N(me.transform.position) - new NV3(0, 0.7f, 0));
     }
 }

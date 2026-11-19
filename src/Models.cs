@@ -17,9 +17,12 @@ namespace FIHSoccer;
 /// One drawable piece of a model, already in Unity axes.
 internal sealed class Part
 {
-    public string Node = "", Material = "";
+    public string Model = "", Node = "", Material = "";
     public float[] Positions = Array.Empty<float>(); // x, y, z per vertex
     public float[] Normals;                           // or null: recalculated
+    public float[] Uvs;                               // u, v per vertex (v up), or null
+    public byte[] Image;                              // the base colour texture (PNG/JPEG from Blender), or null
+    public int ImageIndex = -1;
     public int[] Triangles = Array.Empty<int>();      // clockwise for Unity
     public float[] Color = { 1, 1, 1, 1 };            // linear
     public float[] Emissive = { 0, 0, 0 };
@@ -44,6 +47,7 @@ internal static class Models
         using var ms = new MemoryStream();
         gz.CopyTo(ms);
         parts = Read(ms.ToArray());
+        foreach (var p in parts) p.Model = name;
         loaded[name] = parts;
         int tris = 0;
         foreach (var p in parts) tris += p.Triangles.Length / 3;
@@ -64,6 +68,12 @@ internal static class Models
         if (n > 65000) mesh.indexFormat = IndexFormat.UInt32;
         mesh.vertices = v;
         mesh.triangles = t;
+        if (p.Uvs != null)
+        {
+            var uv = new Il2CppStructArray<Vector2>(n);
+            for (int i = 0; i < n; i++) uv[i] = new Vector2 { x = p.Uvs[i * 2], y = p.Uvs[i * 2 + 1] };
+            mesh.uv = uv;
+        }
         if (p.Normals != null)
         {
             var nr = new Il2CppStructArray<Vector3>(n);
@@ -84,7 +94,10 @@ internal static class Models
         string key = p.Material + (team.HasValue && p.Material.StartsWith("Team") ? $" {tc.r:F2},{tc.g:F2},{tc.b:F2}" : "");
         if (materials.TryGetValue(key, out var m) && m != null) return m;
         float smooth = Math.Clamp(1f - p.Roughness, 0.05f, 0.8f);
-        if (team.HasValue && p.Material == "Team") m = Fx.Lit(team.Value, null, smooth);
+        var tex = TextureOf(p);
+        if (tex != null && p.Emissive[0] + p.Emissive[1] + p.Emissive[2] > 0.01f) m = Fx.UnlitOpaque(Color.white, tex); // the LED screens
+        else if (tex != null) m = Fx.Lit(Color.white, tex, smooth);
+        else if (team.HasValue && p.Material == "Team") m = Fx.Lit(team.Value, null, smooth);
         else if (team.HasValue && p.Material == "TeamLight") m = Fx.Lit(Color.Lerp(team.Value, Color.white, 0.35f), null, smooth);
         else if (p.Material == "TeamRed") m = Fx.Lit(Arena.Red, null, smooth);
         else if (p.Material == "TeamBlue") m = Fx.Lit(Arena.Blue, null, smooth);
@@ -94,7 +107,34 @@ internal static class Models
         return m;
     }
 
-    static readonly HashSet<string> noShadow = new() { "Net", "Line", "GrassA", "GrassB", "Turf", "TeamLight", "Rail", "TextRed", "TextGreen" };
+    /// A material made for a part of a spawned model (the LED screens get scrolled), or null.
+    internal static Material Find(string material)
+    {
+        materials.TryGetValue(material, out var m);
+        return m;
+    }
+
+    static readonly Dictionary<string, Texture2D> textures = new();
+
+    static Texture2D TextureOf(Part p)
+    {
+        if (p.Image == null) return null;
+        string key = p.Model + "#" + p.ImageIndex;
+        if (textures.TryGetValue(key, out var t)) return t;
+        try
+        {
+            t = Fx.TextureFromFile(p.Image, "FIHSoccer " + p.Material, p.Material == "LedScreen" ? 4 : 8);
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning($"texture of {p.Material}: {e.Message} (plain colour instead)");
+            t = null;
+        }
+        textures[key] = t;
+        return t;
+    }
+
+    static readonly HashSet<string> noShadow = new() { "Net", "Line", "Grass", "TeamLight", "Rail", "LedScreen" };
 
     /// Every part of the model as a child of parent (at its origin). unique: parts that get their own mesh copy.
     internal static List<(Part part, MeshFilter filter)> Spawn(string name, Transform parent, Color? team = null, Func<Part, bool> unique = null)
@@ -219,6 +259,12 @@ internal static class Models
                     var w = NV3.Transform(new NV3(raw[v * comps], raw[v * comps + 1], raw[v * comps + 2]), world);
                     p.Positions[v * 3] = w.X; p.Positions[v * 3 + 1] = w.Y; p.Positions[v * 3 + 2] = -w.Z;
                 }
+                if (attrs.TryGetProperty("TEXCOORD_0", out var uvA))
+                {
+                    var uv = Floats(uvA.GetInt32(), out _, out int uc);
+                    p.Uvs = new float[count * 2];
+                    for (int v = 0; v < count; v++) { p.Uvs[v * 2] = uv[v * uc]; p.Uvs[v * 2 + 1] = 1f - uv[v * uc + 1]; } // glTF's v runs down
+                }
                 if (attrs.TryGetProperty("NORMAL", out var nA))
                 {
                     var n = Floats(nA.GetInt32(), out _, out int nc);
@@ -254,6 +300,15 @@ internal static class Models
             if (!m.TryGetProperty("pbrMetallicRoughness", out var pbr)) return;
             if (pbr.TryGetProperty("baseColorFactor", out _)) p.Color = Vec(pbr, "baseColorFactor", 4, 1f);
             if (pbr.TryGetProperty("roughnessFactor", out var rf) && rf.ValueKind == JsonValueKind.Number) p.Roughness = rf.GetSingle();
+            if (pbr.TryGetProperty("baseColorTexture", out var bt) && root.TryGetProperty("textures", out var texs))
+            {
+                var tex = texs[bt.GetProperty("index").GetInt32()];
+                if (tex.TryGetProperty("source", out var src) && root.TryGetProperty("images", out var imgs))
+                {
+                    var img = imgs[src.GetInt32()];
+                    if (img.TryGetProperty("bufferView", out var bv)) { p.Image = View(bv.GetInt32(), out _).ToArray(); p.ImageIndex = src.GetInt32(); }
+                }
+            }
         }
 
         ReadOnlySpan<byte> View(int index, out int stride)

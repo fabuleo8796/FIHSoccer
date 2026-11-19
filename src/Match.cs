@@ -36,6 +36,7 @@ internal static class Match
     internal static Phase Phase;
     internal static float PhaseEnd;
     internal static int LastScorer = -1;
+    internal static float FireShotAt = -99f; // the LED boards show FIRE SHOT for a moment
     internal static Arena Arena;
     internal static Ball Ball;
     internal static int MyTeam;
@@ -163,6 +164,7 @@ internal static class Match
     {
         if (sendBack && Joined && hasReturn) Teleport(returnPos);
         Arena?.Destroy(); Ball?.Destroy();
+        Effects.Clear();
         Arena = null; Ball = null;
         Exists = Joined = false;
         hasReturn = false;
@@ -282,6 +284,8 @@ internal static class Match
         SetPhase(Phase.Goal, 3f);
         Ball.Burst(Ball.Pos, team == 0 ? Arena.Red : Arena.Blue, 120, 14f);
         Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
+        float side = team == 0 ? 1f : -1f; // red scores in the +X goal
+        Effects.Goal(team, Arena.Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
     }
 
     // ---------------------------------------------------------------- network

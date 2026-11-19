@@ -152,6 +152,34 @@ internal sealed class Arena
     {
         nets[0]?.Tick(now);
         nets[1]?.Tick(now);
+        Led(now);
+    }
+
+    // ---------------------------------------------------------------- the LED boards
+
+    float scroll;
+    int ledRow = -1;
+
+    /// led.png holds four messages, one per quarter: FIH SOCCER (normal), GOAL! (white, tinted the scorer's colour,
+    /// flashing), FIRE SHOT (after a fire shot), KICKOFF (during the countdown). The text scrolls along the boards.
+    void Led(float now)
+    {
+        var led = FIHSoccer.Models.Find("LedScreen");
+        if (led == null) return;
+        int row = 0;
+        var tint = Color.white;
+        if (Match.Phase == Phase.Goal && Match.LastScorer >= 0)
+        {
+            row = 1;
+            var c = Match.LastScorer == 0 ? Red : Blue;
+            tint = ((int)(now * 5f) & 1) == 0 ? c : Color.Lerp(c, Color.white, 0.55f);
+        }
+        else if (Match.Phase == Phase.Kickoff) row = 3;
+        else if (now - Match.FireShotAt < 2.5f) row = 2;
+        scroll = (scroll + Time.deltaTime * (row == 0 ? 0.07f : 0.15f)) % 1f;
+        led.mainTextureOffset = new Vector2 { x = scroll, y = -0.25f * row };
+        if (row != ledRow || row == 1) Fx.Paint(led, tint);
+        ledRow = row;
     }
 
     /// One goal's net mesh, moved on the CPU while it ripples (a few thousand vertices for a second or two).

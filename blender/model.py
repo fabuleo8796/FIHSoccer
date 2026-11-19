@@ -3,8 +3,7 @@ embedded in the DLL).
 
     blender -b --factory-startup --python blender/model.py [-- --no-render]
 
-Models: arena (striped pitch, lines, boards with glowing rails and "FIH SOCCER" text, the floating island under the
-pitch), goal (frame, back frame, a real strand net, the tinted goal floor; the mod places it twice and turns the red one
+Models: arena (textured striped pitch, lines, LED boards with glowing rails, the floating island under the pitch), goal (frame, back frame, a real strand net, the tinted goal floor; the mod places it twice and turns the red one
 round), ball (a truncated icosahedron with grooved seams), marker (the gem over each player).
 Axes: Blender X = the pitch's length (red goal at -X, blue at +X), Blender Y = its width, Z = up; the mod reads
 Unity = (bx, bz, by). Sizes match Arena.cs (L 52, W 34, goal 8 x 3.6 x 2.8, boards 1.4 high, 0.5 thick).
@@ -13,6 +12,9 @@ unlit, everything else lit with its base colour and roughness.
 """
 import bpy, bmesh, math, os, sys, gzip, random, ctypes
 from mathutils import Vector, Matrix
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import textures  # noqa: E402
 
 try:  # below normal priority: he plays while this runs
     k32 = ctypes.windll.kernel32
@@ -46,6 +48,8 @@ def collection(name):
 
 
 C_ARENA, C_GOAL, C_BALL, C_MARK, C_PREV = (collection(n) for n in ("arena", "goal", "ball", "marker", "preview"))
+GEIST = bpy.data.fonts.load(FONT) if os.path.exists(FONT) else None
+TEX = textures.make_all(GEIST, MODELS, RES)
 
 # ---------------------------------------------------------------- materials
 
@@ -73,19 +77,55 @@ def mat(name, rgb, rough=0.6, emit=False):
     return m
 
 
+def tex_mat(name, tex, rough=0.8, emit=False):
+    """A material whose colour is one of the textures (white base, so the glTF factor stays 1)."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.name = "Tex"
+    t.image = bpy.data.images.load(TEX[tex], check_existing=True)
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = 0.0
+    if emit:
+        nt.links.new(t.outputs["Color"], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 1.0
+    M[name] = m
+    return m
+
+
+def set_uvs(ob, fn):
+    """UVs per face corner from fn(local position, face normal, material index)."""
+    me = ob.data
+    layer = me.uv_layers.new(name="UVMap") if not me.uv_layers else me.uv_layers[0]
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            layer.data[li].uv = fn(me.vertices[me.loops[li].vertex_index].co, poly.normal, poly.material_index)
+
+
+def box_uv(co, n, scale):
+    a = (abs(n.x), abs(n.y), abs(n.z))
+    if a[2] >= a[0] and a[2] >= a[1]:
+        return (co.x / scale, co.y / scale)
+    if a[0] >= a[1]:
+        return (co.y / scale, co.z / scale)
+    return (co.x / scale, co.z / scale)
+
+
+def pitch_uv(co):
+    return ((co.x + 28.0) / 8.0, co.y / 4.0)  # grass.jpg is 8 x 4 m: light stripe on [-28, -24), dark on [-24, -20) ...
+
+
 RED, BLUE = (1.0, 0.16, 0.2), (0.15, 0.45, 1.0)
-mat("GrassA", (0.16, 0.62, 0.17), 0.92)
-mat("GrassB", (0.15, 0.52, 0.16), 0.92)
+tex_mat("Grass", "grass", 0.92)
 mat("Line", (0.96, 0.97, 0.95), 0.8)
-mat("Turf", (0.12, 0.40, 0.14), 0.95)
-mat("Soil", (0.40, 0.27, 0.17), 0.95)
-mat("Rock", (0.50, 0.45, 0.43), 0.9)
-mat("RockDark", (0.35, 0.32, 0.32), 0.9)
-mat("BoardDark", (0.07, 0.08, 0.11), 0.35)
+tex_mat("Soil", "soil", 0.95)
+tex_mat("Rock", "rock", 0.9)
+tex_mat("LedScreen", "led", 0.3, emit=True)
 mat("BoardFrame", (0.17, 0.18, 0.21), 0.55)
 mat("Rail", (0.24, 1.0, 0.48), 0.5, emit=True)
-mat("TextRed", (1.0, 0.2, 0.28), 0.5, emit=True)
-mat("TextGreen", (0.2, 1.0, 0.4), 0.5, emit=True)
 mat("TeamRed", RED, 0.45)
 mat("TeamBlue", BLUE, 0.45)
 mat("GoalWhite", (0.96, 0.96, 0.97), 0.3)
@@ -95,6 +135,7 @@ mat("Net", (0.93, 0.94, 0.96), 0.8)
 mat("BallWhite", (0.96, 0.96, 0.97), 0.4)
 mat("BallBlack", (0.07, 0.07, 0.08), 0.4)
 mat("BallSeam", (0.30, 0.30, 0.32), 0.7)
+tex_mat("BallLogo", "ball_logo", 0.4)
 # preview only (the red goal's copy)
 mat("PrevRed", RED, 0.45)
 mat("PrevRedLight", tuple(r + (1 - r) * 0.35 for r in RED), 0.8)
@@ -213,9 +254,11 @@ def pitch():
     b = Builder()
     xs = [-29.0] + [float(x) for x in range(-28, 29, 4)] + [29.0]
     for x0, x1 in zip(xs, xs[1:]):
-        stripe = math.floor(((x0 + x1) / 2 + 100) / 4) % 2 == 0
-        b.face([(x0, -20, 0), (x1, -20, 0), (x1, 20, 0), (x0, 20, 0)], 0 if stripe else 1, up=UP)
-    return b.obj("Pitch", [M["GrassA"], M["GrassB"]], C_ARENA)
+        for y0 in range(-20, 20, 4):
+            b.face([(x0, y0, 0), (x1, y0, 0), (x1, y0 + 4, 0), (x0, y0 + 4, 0)], 0, up=UP)
+    ob = b.obj("Pitch", [M["Grass"]], C_ARENA)
+    set_uvs(ob, lambda co, n, mi: pitch_uv(co))
+    return ob
 
 
 LW, LZ = 0.16, 0.012
@@ -278,12 +321,13 @@ def slab():
     me = bpy.data.meshes.new("Slab")
     bm.to_mesh(me)
     bm.free()
-    me.materials.append(M["Turf"])
+    me.materials.append(M["Grass"])
     me.materials.append(M["Soil"])
     for p in me.polygons:
         p.material_index = 0 if p.normal.z > 0.6 else 1
     ob = bpy.data.objects.new("Slab", me)
     C_ARENA.objects.link(ob)
+    set_uvs(ob, lambda co, n, mi: pitch_uv(co) if mi == 0 else box_uv(co, n, 3.0))
     return ob
 
 
@@ -309,21 +353,24 @@ def island():
         A, B = rings[li], rings[li + 1]
         for i in range(N):
             i2 = (i + 1) % N
-            mi = 0 if li == 0 else (2 if random.random() < 0.25 else 1)
+            mi = 0 if li == 0 else 1
             ctr = Vector((0, 0, (A[i].z + B[i].z) / 2))
             b.face([A[i], B[i], B[i2]], mi, away=ctr)
             b.face([A[i], B[i2], A[i2]], mi, away=ctr)
     tip = Vector((random.uniform(-1, 1), random.uniform(-1, 1), -19.5))
     for i in range(N):
         b.face([rings[-1][i], tip, rings[-1][(i + 1) % N]], 1, away=Vector((0, 0, -12)))
-    return b.obj("Island", [M["Soil"], M["Rock"], M["RockDark"]], C_ARENA, merge=False)
+    ob = b.obj("Island", [M["Soil"], M["Rock"]], C_ARENA, merge=False)
+    set_uvs(ob, lambda co, n, mi: box_uv(co, n, 3.0 if mi == 0 else 6.0))
+    return ob
 
 
 def board_segment(name, length, face_mat, origin, rot_z):
     """One board, built along local +X from 0 to length: the screen faces local -Y (the pitch) at y = 0, struts
     behind it to y = 0.5 (the collider's depth), a glowing rail tube on top."""
     b = Builder()
-    b.box(0, length, 0, 0.14, 0.06, 1.33, 0)              # the screen panel
+    b.box(0, length, 0.003, 0.14, 0.06, 1.33, 1)          # the panel's body
+    b.face([(0, 0, 0.06), (length, 0, 0.06), (length, 0, 1.33), (0, 0, 1.33)], 0, up=Vector((0, -1, 0)))  # its screen
     b.box(0, length, 0, 0.16, 0.0, 0.06, 1)               # skirt
     b.box(0, length, 0, 0.16, 1.33, 1.36, 1)              # top cap
     n = max(2, int(math.ceil(length / 4.0)) + 1)
@@ -332,52 +379,22 @@ def board_segment(name, length, face_mat, origin, rot_z):
         b.prism((0.14, 0.06), (0.5, 0.0), (0.14, 1.2), x, x + 0.08, 1)
     b.tube([(0, 0.08, 1.42), (length, 0.08, 1.42)], 0.065, 10, 2, caps=True)
     ob = b.obj(name, [face_mat, M["BoardFrame"], M["Rail"]], C_ARENA)
+    # the LED screen: one message row (the top quarter of led.png) repeating every 10.6 m; the mod scrolls it and
+    # switches rows (GOAL!, FIRE SHOT, KICKOFF)
+    set_uvs(ob, lambda co, n, mi: (co.x / 10.6, 0.75 + 0.25 * min(1.0, max(0.0, (co.z - 0.06) / 1.27))) if mi == 0 else (0.0, 0.0))
     ob.matrix_world = Matrix.Translation(origin) @ Matrix.Rotation(rot_z, 4, 'Z')
     return ob
 
 
 def boards():
     side = L + 1.0
-    board_segment("Board side N", side, M["BoardDark"], Vector((-HX - 0.5, HY, 0)), 0.0)
-    board_segment("Board side S", side, M["BoardDark"], Vector((HX + 0.5, -HY, 0)), math.pi)
+    board_segment("Board side N", side, M["LedScreen"], Vector((-HX - 0.5, HY, 0)), 0.0)
+    board_segment("Board side S", side, M["LedScreen"], Vector((HX + 0.5, -HY, 0)), math.pi)
     end = HY - GW / 2
     board_segment("Board blue L", end, M["TeamBlue"], Vector((HX, HY, 0)), -math.pi / 2)
     board_segment("Board blue R", end, M["TeamBlue"], Vector((HX, -GW / 2, 0)), -math.pi / 2)
     board_segment("Board red L", end, M["TeamRed"], Vector((-HX, GW / 2, 0)), math.pi / 2)
     board_segment("Board red R", end, M["TeamRed"], Vector((-HX, -HY, 0)), math.pi / 2)
-
-
-def board_text():
-    """"FIH SOCCER" in Geist, FIH red and SOCCER green like the menu title, glowing on the long boards."""
-    cu = bpy.data.curves.new("BoardText", 'FONT')
-    cu.body = "FIH SOCCER"
-    if os.path.exists(FONT):
-        cu.font = bpy.data.fonts.load(FONT)
-    cu.size = 0.86
-    cu.align_x = 'CENTER'
-    cu.align_y = 'CENTER'
-    cu.resolution_u = 3
-    cu.materials.append(M["TextRed"])
-    cu.materials.append(M["TextGreen"])
-    for i in range(len(cu.body)):
-        cu.body_format[i].material_index = 0 if i < 3 else 1
-    tob = bpy.data.objects.new("BoardText", cu)
-    C_ARENA.objects.link(tob)
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(tob.evaluated_get(dg))
-    if len(me.materials) == 0:
-        me.materials.append(M["TextRed"])
-        me.materials.append(M["TextGreen"])
-    me.name = "BoardText"
-    bpy.data.objects.remove(tob)
-    for side in (1, -1):
-        for k, x in enumerate((-19.5, -6.5, 6.5, 19.5)):
-            ob = bpy.data.objects.new(f"Text {'N' if side > 0 else 'S'}{k}", me)  # one mesh, eight places
-            C_ARENA.objects.link(ob)
-            rot = Matrix.Rotation(math.pi / 2, 4, 'X')
-            if side < 0:
-                rot = Matrix.Rotation(math.pi, 4, 'Z') @ rot
-            ob.matrix_world = Matrix.Translation((x * side, side * (HY - 0.008), 0.70)) @ rot
 
 
 # ---------------------------------------------------------------- goal (the blue one, at +X)
@@ -435,7 +452,16 @@ def ball():
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
     bmesh.ops.bevel(bm, geom=bm.verts[:], offset=100.0 / 3.0, offset_type='PERCENT', segments=1, affect='VERTICES')
+    pid = bm.faces.layers.int.new("panel")  # before taking face references (a new layer invalidates them)
     panels = list(bm.faces)
+    centres = {}
+    for i, f in enumerate(panels):
+        f[pid] = i
+        centres[i] = (f.calc_center_median().normalized(), len(f.verts))
+    hexes = [i for i, (c, n) in centres.items() if n == 6]
+    front = max(hexes, key=lambda i: centres[i][0].dot(Vector((-0.6, -0.8, 0.25)).normalized()))
+    back = min(hexes, key=lambda i: centres[i][0].dot(centres[front][0]))
+    logo = {front, back}
     counts = {}
     for f in panels:
         counts[len(f.verts)] = counts.get(len(f.verts), 0) + 1
@@ -454,10 +480,23 @@ def ball():
     for v in bm.verts:
         seam_only = all(f.material_index == 2 for f in v.link_faces)
         v.co = v.co.normalized() * (0.984 if seam_only else 1.0)
+    uvl = bm.loops.layers.uv.new("UVMap")
+    for i in logo:
+        c = centres[i][0]
+        up = Vector((0, 0, 1)) if abs(c.z) < 0.9 else Vector((1, 0, 0))
+        right = (-c).cross(up).normalized()
+        upv = right.cross(-c).normalized()
+        faces = [f for f in bm.faces if f[pid] == i and f.material_index == 0]
+        rad = max((v.co - c * v.co.dot(c)).length for f in faces for v in f.verts)
+        for f in faces:
+            f.material_index = 3
+            for loop in f.loops:
+                q = loop.vert.co - c * loop.vert.co.dot(c)
+                loop[uvl].uv = (0.5 + q.dot(right) / (2 * rad), 0.5 + q.dot(upv) / (2 * rad))
     me = bpy.data.meshes.new("Ball")
     bm.to_mesh(me)
     bm.free()
-    for m in ("BallWhite", "BallBlack", "BallSeam"):
+    for m in ("BallWhite", "BallBlack", "BallSeam", "BallLogo"):
         me.materials.append(M[m])
     for p in me.polygons:
         p.use_smooth = True
@@ -487,7 +526,7 @@ def marker():
 
 # ---------------------------------------------------------------- build, export
 
-pitch(); lines(); slab(); island(); boards(); board_text()
+pitch(); lines(); slab(); island(); boards()
 goal()
 ball()
 marker()
@@ -500,7 +539,8 @@ def export(coll, name):
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     path = os.path.join(MODELS, name + ".glb")
-    kw = dict(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_texcoords=False,
+    kw = dict(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_texcoords=True,
+              export_image_format='AUTO',
               export_normals=True, export_materials='EXPORT', export_cameras=False, export_lights=False,
               export_animations=False, export_yup=True)
     bpy.ops.export_scene.gltf(**kw)
@@ -543,49 +583,9 @@ mark_src.hide_render = True
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "fihsoccer_models.blend"))
 
 if "--no-render" not in ARGS:
-    scene.render.engine = 'BLENDER_EEVEE'
-    scene.eevee.taa_render_samples = 48
-    scene.eevee.use_gtao = True
-    scene.eevee.use_soft_shadows = True
-    scene.eevee.shadow_cascade_size = '4096'
-    scene.render.resolution_x, scene.render.resolution_y = 1600, 900
-    try:
-        scene.view_settings.view_transform = 'AgX'
-        scene.view_settings.look = 'AgX - Punchy'
-    except Exception:
-        pass
-    world = bpy.data.worlds.new("Sky")
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.36, 0.58, 0.95, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 1.1
-    scene.world = world
-    sun = bpy.data.lights.new("Sun", 'SUN')
-    sun.energy = 4.0
-    sun.angle = math.radians(2.5)
-    so = bpy.data.objects.new("Sun", sun)
-    so.rotation_euler = (math.radians(48), math.radians(10), math.radians(-35))
-    C_PREV.objects.link(so)
-
-    b1 = copy_into(ball_src, C_PREV, Matrix.Translation((-4.0, 3.0, 0.75)) @ Matrix.Scale(0.75, 4))
-    b2 = copy_into(ball_src, C_PREV, Matrix.Translation((23.6, 1.6, 1.15)) @ Matrix.Rotation(0.6, 4, 'Y') @ Matrix.Scale(1.15, 4))
-    mk = copy_into(mark_src, C_PREV, Matrix.Translation((20.6, -2.2, 2.6)) @ Matrix.Rotation(0.4, 4, 'Z') @ Matrix.Scale(1.8, 4))
-
-    cam_data = bpy.data.cameras.new("Cam")
-    cam = bpy.data.objects.new("Cam", cam_data)
-    C_PREV.objects.link(cam)
-    scene.camera = cam
-
-    def shot(name, at, look, lens):
-        cam.location = at
-        d = Vector(look) - Vector(at)
-        cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
-        cam_data.lens = lens
-        cam_data.clip_end = 400
-        scene.render.filepath = os.path.join(PRIV, f"preview_{name}.png")
-        bpy.ops.render.render(write_still=True)
-        print("[model] rendered", scene.render.filepath)
-
-    shot("overview", (-46, -50, 24), (2, 2, -4), 30)
-    shot("goal", (15.5, -8.5, 3.2), (26.5, 0.6, 1.5), 26)
-    shot("ball", (-1.2, 0.6, 1.4), (-4.0, 3.0, 0.75), 50)
+    import preview  # noqa: E402
+    net_ob = next(o for o in C_GOAL.objects if o.name.startswith("Net"))
+    pics = os.path.join(PRIV, "pics")
+    preview.render_all(scene, pics, TEX, {"M": M, "ball": ball_src, "marker": mark_src, "net": net_ob})
+    preview.texture_sheet(TEX, pics)
 print("[model] DONE")

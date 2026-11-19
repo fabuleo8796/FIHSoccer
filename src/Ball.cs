@@ -26,6 +26,8 @@ internal sealed class Ball
     internal bool Frozen;       // kickoff and goal pauses
 
     static Particles fire, sparks, smoke;
+    readonly Trail trail;
+    float prevVy;
 
     public Ball(NV3 at, float radius)
     {
@@ -59,6 +61,7 @@ internal sealed class Ball
             sparks = new Particles("Sparks", 200, glow);
             smoke = new Particles("Smoke", 120, Fx.Glow(Fx.Atlas, false));
         }
+        trail = new Trail();
     }
 
     internal NV3 Pos => Fx.N(rb.position);
@@ -69,6 +72,7 @@ internal sealed class Ball
     internal void Destroy()
     {
         if (Go != null) Object.Destroy(Go);
+        trail?.Destroy();
         fire?.Clear(); sparks?.Clear(); smoke?.Clear();
     }
 
@@ -195,8 +199,11 @@ internal sealed class Ball
             sparks.Spawn(at, dir * (3f + speed * 0.25f) * (0.5f + (float)rnd.NextDouble()), 0.35f + 0.25f * (float)rnd.NextDouble(),
                 0.12f + 0.1f * (float)rnd.NextDouble(), Fx.C(1f, 1f, 0.85f), Fx.C(1f, 0.5f, 0.1f, 0f), Fx.Spark, 6f);
         }
-        if (Plugin.Fire.Value && speed > Plugin.FireSpeed.Value * 1.35f)
+        bool fireShot = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value * 1.35f;
+        if (speed > 12f) Effects.Shockwave(at, Vel, speed, fireShot);
+        if (fireShot)
         {
+            Match.FireShotAt = Time.unscaledTime;
             for (int i = 0; i < 26; i++)
             {
                 float a = MathF.PI * 2f * i / 26f;
@@ -233,6 +240,14 @@ internal sealed class Ball
             }
         }
         prevPos = p;
+        bool burning = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value && !Frozen;
+        trail.Update(p, Radius, Frozen ? 0f : speed, burning, now, cam);
+        // slamming into the grass: grass bits, dust, a ring
+        float vy = Vel.Y;
+        var arena = Match.Arena;
+        if (arena != null && !Frozen && prevVy < -4.5f && vy > -1f && p.Y - arena.Center.Y < Radius + 0.4f)
+            Effects.Impact(new NV3(p.X, arena.Center.Y, p.Z), -prevVy, Radius);
+        prevVy = Frozen ? 0f : vy;
         fire.Step(dt, new NV3(0, 2.5f, 0), 1.5f, cam);
         sparks.Step(dt, new NV3(0, -6f, 0), 0.8f, cam);
         smoke.Step(dt, new NV3(0, 0.8f, 0), 0.6f, cam);

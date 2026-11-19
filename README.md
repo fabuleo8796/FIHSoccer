@@ -5,6 +5,7 @@ A soccer mod for **Flipping is Hard**: a pitch up in the sky, a real ball you hi
 ## What's in it
 
 - **Modeled in Blender.** A floating island, a striped pitch, glowing boards, goals with real strand nets that ripple when the ball hits them, the ball and the team gems. `blender/model.py` builds everything and exports it into the DLL. To rebuild, run `blender -b --factory-startup --python blender/model.py`.
+- **Textures and effects made in Blender.** A mowed grass texture, rock and soil on the island, and LED boards that scroll "FIH SOCCER" and switch to KICKOFF, FIRE SHOT and GOAL! (flashing in the scorer's colour). The ball has an FIH SOCCER print. On top of that: a fire trail, a shockwave ring on hard hits, grass bits and dust when the ball slams down, a ring under Flippy on a double jump, and confetti and fireworks for a goal. `blender/textures.py` makes the textures and `blender/preview.py` renders preview pictures.
 - **Real ball physics.** The ball bounces off the boards, posts, crossbar and nets. The harder and faster you flip into it, the harder it flies.
 - **Fire shots.** A fast ball catches fire, with a flame trail, sparks and smoke. A really hard hit sets off a fire ring and a "FIRE SHOT!" banner.
 - **Double jump.** Press Space again in the air, once per jump. It only works on the pitch.
