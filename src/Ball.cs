@@ -20,19 +20,21 @@ internal sealed class Ball
     internal float Radius;
     internal ulong Owner;       // whose game is the reference
     internal int KickSeq;       // goes up with every touch; the highest wins
-    float lastKick, lastSend, lastEmit;
+    float lastKick, lastEmit;
     internal float LastHitSpeed, LastHitTime;
     NV3 prevPos;
     internal bool Frozen;       // kickoff and goal pauses
 
-    static Material mat;
     static Particles fire, sparks, smoke;
 
     public Ball(NV3 at, float radius)
     {
         Radius = radius;
-        Go = Fx.Thing("FIHSoccer Ball", null, Fx.Sphere(), mat ??= Fx.Lit(Color.white, BallTexture(), 0.55f), at);
+        Go = new GameObject("FIHSoccer Ball");
         Object.DontDestroyOnLoad(Go);
+        Go.transform.position = Fx.V(at);
+        try { Models.Spawn("ball", Go.transform); } // modeled in Blender: radius 1, scaled to the ball's size
+        catch (Exception e) { Plugin.Logger.LogError("ball model: " + e); }
         Go.transform.localScale = Fx.V(radius, radius, radius);
         col = Go.AddComponent<SphereCollider>();
         col.radius = 1f;
@@ -98,6 +100,18 @@ internal sealed class Ball
         Frozen = on;
         rb.isKinematic = on;
         if (!on) rb.WakeUp();
+    }
+
+    /// A net caught it: keep only part of the speed into the net (n) and along it.
+    internal void Soften(NV3 n, float keepInto, float keepAlong)
+    {
+        if (Frozen) return;
+        var v = Vel;
+        float into = NV3.Dot(v, n);
+        if (into <= 0f) return;
+        var along = v - n * into;
+        rb.linearVelocity = Fx.V(n * (into * keepInto) + along * keepAlong);
+        rb.angularVelocity = Fx.V(Spin * 0.5f);
     }
 
     internal void Resize(float radius)
@@ -235,37 +249,5 @@ internal sealed class Ball
             var c = Color.Lerp(color, Color.white, (float)rnd.NextDouble() * 0.4f);
             sparks.Spawn(at, dir * speed * (0.4f + (float)rnd.NextDouble()), 1.2f + (float)rnd.NextDouble(), 0.25f, c, Fx.C(c.r, c.g, c.b, 0f), i % 3 == 0 ? Fx.Spark : Fx.Dot, 3f);
         }
-    }
-
-    /// A classic black-and-white ball: black patches round the 12 corners of an icosahedron, white seams between.
-    static Texture2D BallTexture()
-    {
-        var dirs = new List<NV3>();
-        float g = (1f + MathF.Sqrt(5f)) / 2f;
-        foreach (var (a, b) in new[] { (1f, g), (-1f, g), (1f, -g), (-1f, -g) })
-        {
-            dirs.Add(NV3.Normalize(new NV3(0, a, b)));
-            dirs.Add(NV3.Normalize(new NV3(a, b, 0)));
-            dirs.Add(NV3.Normalize(new NV3(b, 0, a)));
-        }
-        return Fx.Texture(512, 256, (x, y) =>
-        {
-            float u = (x + 0.5f) / 512f, v = (y + 0.5f) / 256f;
-            float lat = MathF.PI * (v - 0.5f), lon = MathF.PI * 2f * u;
-            var d = new NV3(MathF.Cos(lat) * MathF.Cos(lon), MathF.Sin(lat), MathF.Cos(lat) * MathF.Sin(lon));
-            float best = -1f, second = -1f;
-            foreach (var c in dirs)
-            {
-                float dot = NV3.Dot(d, c);
-                if (dot > best) { second = best; best = dot; }
-                else if (dot > second) second = dot;
-            }
-            float ang = MathF.Acos(Math.Clamp(best, -1f, 1f));
-            float patch = Mathf.Clamp01((0.37f - ang) * 60f);
-            float seam = Mathf.Clamp01(1f - MathF.Abs(best - second) * 90f) * (1f - patch);
-            float w = 0.97f - seam * 0.35f;
-            float c2 = w * (1f - patch) + 0.06f * patch;
-            return Fx.C32(c2, c2, c2 + 0.01f);
-        });
     }
 }

@@ -1,13 +1,17 @@
 using System;
+using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using NV3 = System.Numerics.Vector3;
 using Object = UnityEngine.Object;
 
 namespace FIHSoccer;
 
-/// The pitch, built in code high above the level: striped grass with white lines drawn into one texture, boards
-/// around it (red end, blue end), two goals with posts, a crossbar and a net, invisible walls and a ceiling so
-/// nothing flies off. Red defends the -X goal, blue the +X goal.
+/// The pitch high above the level. Everything you see is modeled in Blender (blender/model.py): the floating island,
+/// the striped pitch and its lines, the boards with their glowing rails and "FIH SOCCER", and the goal (placed twice,
+/// the red one turned round) with a real strand net that ripples when the ball hits it. The physics shapes are
+/// simple invisible colliders built here: the slab, the boards, invisible walls and a ceiling, posts, crossbars and
+/// nets. Red defends the -X goal, blue the +X goal.
 internal sealed class Arena
 {
     internal const float L = 52f, W = 34f, GoalW = 8f, GoalH = 3.6f, GoalD = 2.8f, Board = 1.4f, WallH = 18f;
@@ -16,6 +20,7 @@ internal sealed class Arena
 
     internal readonly NV3 Center;
     readonly GameObject root;
+    readonly Net[] nets = new Net[2]; // 0 red (-X), 1 blue (+X)
 
     public Arena(NV3 center)
     {
@@ -23,8 +28,10 @@ internal sealed class Arena
         root = new GameObject("FIHSoccer Arena");
         Object.DontDestroyOnLoad(root);
         root.transform.position = Fx.V(center);
-        try { Build(); }
-        catch (Exception e) { Plugin.Logger.LogError("arena: " + e); }
+        try { Models(); }
+        catch (Exception e) { Plugin.Logger.LogError("arena models: " + e); }
+        try { Colliders(); }
+        catch (Exception e) { Plugin.Logger.LogError("arena colliders: " + e); }
         Plugin.Logger.LogInfo($"arena built at {center}");
     }
 
@@ -33,108 +40,177 @@ internal sealed class Arena
         if (root != null) Object.Destroy(root);
     }
 
-    void Build()
+    void Models()
     {
-        var t = root.transform;
-        // the grass: a thick box (its collider is what Flippy stands on), the lines in the top texture
-        var grass = Fx.Lit(Color.white, GrassTexture(), 0.1f);
-        var dirt = Fx.Lit(Fx.C(0.16f, 0.2f, 0.16f));
-        var floor = Fx.Thing("Pitch", t, Fx.Plane(L + 6f, W + 6f), grass, Center + new NV3(0, 0.01f, 0), false);
-        floor.GetComponent<MeshRenderer>().receiveShadows = true;
-        var slab = Fx.Thing("Slab", t, Fx.Box(L + 8f, 1.2f, W + 8f), dirt, Center + new NV3(0, -0.6f, 0));
-        Solid(slab, new NV3(L + 8f, 1.2f, W + 8f));
+        FIHSoccer.Models.Spawn("arena", root.transform);
+        foreach (var (team, color) in new[] { (1, Blue), (0, Red) })
+        {
+            var g = new GameObject(team == 1 ? "Goal blue" : "Goal red");
+            g.transform.SetParent(root.transform, false);
+            if (team == 0) g.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); // the model is the +X goal
+            foreach (var (part, filter) in FIHSoccer.Models.Spawn("goal", g.transform, color, p => p.Material == "Net"))
+                if (part.Material == "Net") nets[team] = new Net(part, filter.sharedMesh);
+        }
+    }
 
-        // boards: long sides white-blue glass, the ends in team colours, with a glowing rail on top
-        var boardMat = Fx.Lit(Fx.C(0.92f, 0.94f, 0.98f), null, 0.6f);
-        var redMat = Fx.Lit(Red, null, 0.5f);
-        var blueMat = Fx.Lit(Blue, null, 0.5f);
-        var rail = Fx.Unlit(Fx.C(0.24f, 1f, 0.48f));
-        float hx = L / 2f + 0.25f, hz = W / 2f + 0.25f;
-        WallPiece("Side N", new NV3(0, 0, hz), new NV3(L + 1f, Board, 0.5f), boardMat, rail);
-        WallPiece("Side S", new NV3(0, 0, -hz), new NV3(L + 1f, Board, 0.5f), boardMat, rail);
-        float endLen = (W - GoalW) / 2f;
-        foreach (var (sx, mat) in new[] { (-1f, redMat), (1f, blueMat) })
+    // ---------------------------------------------------------------- physics shapes (invisible)
+
+    void Colliders()
+    {
+        Box("Slab", new NV3(0, -0.6f, 0), new NV3(L + 8f, 1.2f, W + 8f), GroundLayer);
+
+        // the boards (their pitch side is where the modeled screens are)
+        float hx = L / 2f + 0.25f, hz = W / 2f + 0.25f, endLen = (W - GoalW) / 2f;
+        Box("Board N", new NV3(0, Board / 2f, hz), new NV3(L + 1f, Board, 0.5f), GroundLayer);
+        Box("Board S", new NV3(0, Board / 2f, -hz), new NV3(L + 1f, Board, 0.5f), GroundLayer);
+        foreach (float sx in new[] { -1f, 1f })
             foreach (float sz in new[] { -1f, 1f })
-                WallPiece("End", new NV3(sx * hx, 0, sz * (GoalW / 2f + endLen / 2f)), new NV3(0.5f, Board, endLen), mat, rail);
+                Box("Board end", new NV3(sx * hx, Board / 2f, sz * (GoalW / 2f + endLen / 2f)), new NV3(0.5f, Board, endLen), GroundLayer);
 
         // invisible walls and ceiling (so the ball and Flippy stay in), the ends open only at the goal mouths
-        Invisible(new NV3(0, WallH / 2f, hz + 0.5f), new NV3(L + 12f, WallH, 1f));
-        Invisible(new NV3(0, WallH / 2f, -hz - 0.5f), new NV3(L + 12f, WallH, 1f));
+        Box("Wall", new NV3(0, WallH / 2f, hz + 0.5f), new NV3(L + 12f, WallH, 1f), GroundLayer);
+        Box("Wall", new NV3(0, WallH / 2f, -hz - 0.5f), new NV3(L + 12f, WallH, 1f), GroundLayer);
         foreach (float sx in new[] { -1f, 1f })
         {
             foreach (float sz in new[] { -1f, 1f })
-                Invisible(new NV3(sx * (hx + 0.5f), WallH / 2f, sz * (GoalW / 2f + endLen / 2f)), new NV3(1f, WallH, endLen));
-            Invisible(new NV3(sx * (hx + 0.5f), GoalH + (WallH - GoalH) / 2f, 0), new NV3(1f, WallH - GoalH, GoalW + 1f));
-            Invisible(new NV3(sx * (hx + GoalD + 1f), WallH / 2f, 0), new NV3(1f, WallH, GoalW + 2f)); // behind the goals
+                Box("Wall", new NV3(sx * (hx + 0.5f), WallH / 2f, sz * (GoalW / 2f + endLen / 2f)), new NV3(1f, WallH, endLen), GroundLayer);
+            Box("Wall", new NV3(sx * (hx + 0.5f), GoalH + (WallH - GoalH) / 2f, 0), new NV3(1f, WallH - GoalH, GoalW + 1f), GroundLayer);
+            Box("Wall", new NV3(sx * (hx + GoalD + 1f), WallH / 2f, 0), new NV3(1f, WallH, GoalW + 2f), GroundLayer); // behind the goals
         }
-        Invisible(new NV3(0, WallH, 0), new NV3(L + 12f, 1f, W + 12f));
+        Box("Ceiling", new NV3(0, WallH, 0), new NV3(L + 12f, 1f, W + 12f), GroundLayer);
 
-        // goals
-        Goal(-1f, Red);
-        Goal(1f, Blue);
+        // goals: round posts and crossbar, the net's back, roof and sides
+        const float r = 0.14f;
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float x = side * L / 2f, back = x + side * GoalD;
+            foreach (float z in new[] { -GoalW / 2f, GoalW / 2f })
+                Capsule("Post", new NV3(x, GoalH / 2f, z), r, GoalH, 1);
+            Capsule("Crossbar", new NV3(x, GoalH, 0), r, GoalW + r * 2f, 2);
+            Box("Net", new NV3(back, GoalH / 2f, 0), new NV3(0.14f, GoalH + 0.1f, GoalW + 0.1f), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH, 0), new NV3(GoalD + 0.1f, 0.14f, GoalW + 0.1f), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, -GoalW / 2f), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, GoalW / 2f), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
+        }
     }
 
-    void WallPiece(string name, NV3 at, NV3 size, Material mat, Material rail)
+    void Box(string name, NV3 at, NV3 size, int layer)
     {
-        var go = Fx.Thing(name, root.transform, Fx.Box(size.X, size.Y, size.Z), mat, Center + at + new NV3(0, size.Y / 2f, 0));
-        Solid(go, size);
-        Fx.Thing(name + " rail", root.transform, Fx.Box(size.X + 0.02f, 0.08f, size.Z + 0.02f), rail, Center + at + new NV3(0, size.Y + 0.04f, 0), false);
-    }
-
-    void Invisible(NV3 at, NV3 size)
-    {
-        var go = new GameObject("Wall");
+        var go = new GameObject(name);
         go.transform.SetParent(root.transform, false);
         go.transform.position = Fx.V(Center + at);
-        go.layer = GroundLayer;
-        var box = go.AddComponent<BoxCollider>();
-        box.size = Fx.V(size);
+        go.layer = layer;
+        go.AddComponent<BoxCollider>().size = Fx.V(size);
     }
 
-    static void Solid(GameObject go, NV3 size)
+    void Capsule(string name, NV3 at, float radius, float height, int axis)
     {
-        go.layer = GroundLayer;
-        var box = go.AddComponent<BoxCollider>();
-        box.size = Fx.V(size);
+        var go = new GameObject(name);
+        go.transform.SetParent(root.transform, false);
+        go.transform.position = Fx.V(Center + at);
+        var c = go.AddComponent<CapsuleCollider>();
+        c.radius = radius;
+        c.height = height;
+        c.direction = axis;
     }
 
-    /// Posts, crossbar, a frame going back and a see-through net (whose colliders catch the ball).
-    void Goal(float side, Color team)
+    // ---------------------------------------------------------------- the nets: catch the ball softly and ripple
+
+    float[] lastTouch = { -9f, -9f };
+
+    /// Every physics step: a ball flying into a net from inside the goal gets slowed (nets don't bounce) and the net
+    /// bulges where it hit, then wobbles back.
+    internal void NetTouch(Ball ball, float now)
     {
-        var post = Fx.Lit(Color.white, null, 0.7f);
-        var tint = Fx.Lit(team, null, 0.5f);
-        float x = side * L / 2f, back = x + side * GoalD;
-        float r = 0.14f;
-        var t = root.transform;
-        foreach (float z in new[] { -GoalW / 2f, GoalW / 2f })
+        if (ball == null || ball.Frozen) return;
+        var p = ball.Pos - Center;
+        var v = ball.Vel;
+        float r = ball.Radius;
+        int team = p.X > 0f ? 1 : 0;
+        float flip = team == 1 ? 1f : -1f;
+        var lp = new NV3(p.X * flip, p.Y, p.Z * flip); // in the +X goal's frame (the model's)
+        var lv = new NV3(v.X * flip, v.Y, v.Z * flip);
+        if (lp.X < L / 2f || MathF.Abs(lp.Z) > GoalW / 2f + 0.3f || lp.Y > GoalH + 0.3f || now - lastTouch[team] < 0.25f) return;
+        float back = L / 2f + GoalD, reach = r + 0.2f;
+        NV3 n, at;
+        float vn;
+        if (lp.X > back - reach && lv.X > 2f) { n = NV3.UnitX; vn = lv.X; at = new NV3(back, lp.Y, lp.Z); }
+        else if (lp.Y > GoalH - reach && lv.Y > 2f) { n = NV3.UnitY; vn = lv.Y; at = new NV3(lp.X, GoalH, lp.Z); }
+        else if (MathF.Abs(lp.Z) > GoalW / 2f - reach && MathF.Sign(lp.Z) * lv.Z > 2f)
         {
-            var p = Fx.Thing("Post", t, Fx.Cylinder(r, GoalH), post, Center + new NV3(x, GoalH / 2f, z));
-            var cap = p.AddComponent<CapsuleCollider>(); cap.radius = r; cap.height = GoalH; cap.direction = 1;
-            Fx.Thing("Back post", t, Fx.Cylinder(r * 0.6f, GoalH), tint, Center + new NV3(back, GoalH / 2f, z));
-            var bar = Fx.Thing("Side bar", t, Fx.Cylinder(r * 0.6f, GoalD), tint, Center + new NV3((x + back) / 2f, GoalH, z));
-            bar.transform.rotation = Quaternion.Euler(0, 0, 90f);
+            float s = MathF.Sign(lp.Z);
+            n = new NV3(0, 0, s); vn = MathF.Abs(lv.Z); at = new NV3(lp.X, lp.Y, s * GoalW / 2f);
         }
-        var cross = Fx.Thing("Crossbar", t, Fx.Cylinder(r, GoalW + r * 2f), post, Center + new NV3(x, GoalH, 0));
-        cross.transform.rotation = Quaternion.Euler(90f, 0, 0);
-        var cc = cross.AddComponent<CapsuleCollider>(); cc.radius = r; cc.height = GoalW + r * 2f; cc.direction = 1;
-        var backBar = Fx.Thing("Back bar", t, Fx.Cylinder(r * 0.6f, GoalW), tint, Center + new NV3(back, GoalH, 0));
-        backBar.transform.rotation = Quaternion.Euler(90f, 0, 0);
-
-        // the net: back, top and sides, see-through grid
-        var net = Fx.Unlit(Fx.C(1f, 1f, 1f, 0.75f), NetTexture());
-        Net(new NV3(back, GoalH / 2f, 0), new NV3(0.04f, GoalH, GoalW), net);
-        Net(new NV3((x + back) / 2f, GoalH, 0), new NV3(GoalD, 0.04f, GoalW), net);
-        Net(new NV3((x + back) / 2f, GoalH / 2f, -GoalW / 2f), new NV3(GoalD, GoalH, 0.04f), net);
-        Net(new NV3((x + back) / 2f, GoalH / 2f, GoalW / 2f), new NV3(GoalD, GoalH, 0.04f), net);
-        // a coloured floor inside the goal
-        Fx.Thing("Goal floor", t, Fx.Plane(GoalD, GoalW), Fx.Lit(Color.Lerp(team, Color.white, 0.35f), null, 0.2f), Center + new NV3((x + back) / 2f, 0.015f, 0), false);
+        else return;
+        lastTouch[team] = now;
+        var dir = NV3.Normalize(n * 0.75f + NV3.Normalize(lv) * 0.25f);
+        nets[team]?.Hit(at, dir, Math.Clamp(vn * 0.035f, 0.1f, 0.65f), now);
+        ball.Soften(new NV3(n.X * flip, n.Y, n.Z * flip), 0.2f, 0.65f);
     }
 
-    void Net(NV3 at, NV3 size, Material mat)
+    internal void Tick(float now)
     {
-        var go = Fx.Thing("Net", root.transform, Fx.Box(size.X, size.Y, size.Z, 1.2f), mat, Center + at, false);
-        var box = go.AddComponent<BoxCollider>();
-        box.size = Fx.V(size + new NV3(0.1f, 0.1f, 0.1f));
+        nets[0]?.Tick(now);
+        nets[1]?.Tick(now);
+    }
+
+    /// One goal's net mesh, moved on the CPU while it ripples (a few thousand vertices for a second or two).
+    sealed class Net
+    {
+        readonly Mesh mesh;
+        readonly float[] rest;
+        readonly float[] pin;     // 0 at the frame (the net is tied there), 1 a little way in
+        readonly Il2CppStructArray<Vector3> moved;
+        NV3 hit, dir;
+        float amp, start = -99f;
+        bool moving;
+
+        public Net(Part part, Mesh mesh)
+        {
+            this.mesh = mesh;
+            rest = part.Positions;
+            int n = part.VertexCount;
+            moved = new Il2CppStructArray<Vector3>(n);
+            pin = new float[n];
+            float x0 = L / 2f, x1 = L / 2f + GoalD;
+            for (int i = 0; i < n; i++)
+            {
+                float x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2];
+                float a = MathF.Max(0f, MathF.Min(x - x0, x1 - x)), b = MathF.Max(0f, MathF.Min(y, GoalH - y)), c = MathF.Max(0f, MathF.Min(z + GoalW / 2f, GoalW / 2f - z));
+                // on a side of the box one distance is ~0; the middle one is how far the edge (the frame) is
+                float lo = MathF.Min(a, MathF.Min(b, c)), hi = MathF.Max(a, MathF.Max(b, c));
+                float mid = a + b + c - lo - hi;
+                pin[i] = Mathf.Clamp01(mid / 0.7f);
+            }
+        }
+
+        public void Hit(NV3 at, NV3 direction, float amplitude, float now)
+        {
+            hit = at; dir = direction; amp = amplitude; start = now; moving = true;
+        }
+
+        public void Tick(float now)
+        {
+            if (!moving) return;
+            float t = now - start;
+            bool done = t > 2.4f;
+            // a quick bulge (peak ~0.13 s), then it swings back and settles
+            float env = done ? 0f : MathF.Exp(-3.1f * t) * MathF.Sin(11f * t) / 0.67f;
+            float sigma2 = 2f * (1f + amp) * (1f + amp);
+            for (int i = 0; i < pin.Length; i++)
+            {
+                float x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2];
+                float k = 0f;
+                if (!done && pin[i] > 0f)
+                {
+                    float dx = x - hit.X, dy = y - hit.Y, dz = z - hit.Z;
+                    k = amp * env * pin[i] * MathF.Exp(-(dx * dx + dy * dy + dz * dz) / sigma2);
+                }
+                moved[i] = new Vector3 { x = x + dir.X * k, y = y + dir.Y * k, z = z + dir.Z * k };
+            }
+            mesh.vertices = moved;
+            if (done) moving = false;
+        }
     }
 
     // ---------------------------------------------------------------- where things are
@@ -153,8 +229,9 @@ internal sealed class Arena
     {
         var p = ball - Center;
         if (MathF.Abs(p.Z) > GoalW / 2f || p.Y > GoalH + r || p.Y < -2f) return -1;
-        if (p.X > L / 2f + r) return 0;  // into blue's goal: red scores
-        if (p.X < -L / 2f - r) return 1; // into red's goal: blue scores
+        float over = MathF.Min(r, GoalD - r - 0.3f); // a big ball counts once it's deep enough in
+        if (p.X > L / 2f + over) return 0;  // into blue's goal: red scores
+        if (p.X < -L / 2f - over) return 1; // into red's goal: blue scores
         return -1;
     }
 
@@ -165,71 +242,4 @@ internal sealed class Arena
     }
 
     internal bool Lost(NV3 pos) => (pos - Center).Y < -15f || (pos - Center).Length() > 120f;
-
-    // ---------------------------------------------------------------- textures
-
-    /// Mowed stripes and the pitch's white lines (outer line, halfway line, centre circle, boxes, spots, corners).
-    static Texture2D GrassTexture()
-    {
-        const int w = 1600, h = 1046; // (L + 6) x (W + 6) metres
-        float mw = L + 6f, mh = W + 6f, ppm = w / mw, lineW = 0.09f;
-        return Fx.Texture(w, h, (x, y) =>
-        {
-            float fx = (x + 0.5f) / w * mw - mw / 2f, fz = (y + 0.5f) / h * mh - mh / 2f;
-            bool stripe = ((int)MathF.Floor((fx + 100f) / 4f) & 1) == 0;
-            float n = 0.04f * MathF.Sin(fx * 3.1f + fz * 1.7f) * MathF.Sin(fz * 2.3f - fx * 0.9f);
-            float g = stripe ? 0.62f : 0.52f;
-            var grass = new NV3(0.16f + n, g + n, 0.17f + n * 0.5f);
-            float d = 9f, hx = L / 2f, hz = W / 2f;
-            // outer line
-            d = MathF.Min(d, Seg(fx, fz, -hx, -hz, hx, -hz)); d = MathF.Min(d, Seg(fx, fz, -hx, hz, hx, hz));
-            d = MathF.Min(d, Seg(fx, fz, -hx, -hz, -hx, hz)); d = MathF.Min(d, Seg(fx, fz, hx, -hz, hx, hz));
-            // halfway line, centre circle and spot
-            d = MathF.Min(d, Seg(fx, fz, 0, -hz, 0, hz));
-            d = MathF.Min(d, MathF.Abs(MathF.Sqrt(fx * fx + fz * fz) - 4.6f));
-            d = MathF.Min(d, MathF.Max(0f, MathF.Sqrt(fx * fx + fz * fz) - 0.18f));
-            foreach (float s in new[] { -1f, 1f })
-            {
-                float ex = s * hx;
-                // penalty box 7.5 deep x 18 wide, goal box 3 deep x 11 wide
-                d = MathF.Min(d, Box(fx, fz, ex, s * 7.5f, 9f)); d = MathF.Min(d, Box(fx, fz, ex, s * 3f, 5.5f));
-                float px = ex - s * 6f;
-                d = MathF.Min(d, MathF.Max(0f, MathF.Sqrt((fx - px) * (fx - px) + fz * fz) - 0.15f));
-                // the arc outside the penalty box
-                float ax = fx - px, ar = MathF.Sqrt(ax * ax + fz * fz);
-                if (s * (ex - fx) > 7.5f) d = MathF.Min(d, MathF.Abs(ar - 4.6f));
-                foreach (float t in new[] { -1f, 1f })
-                {
-                    float cx = fx - ex, cz = fz - t * hz;
-                    if (s * cx <= 0 && t * cz <= 0) d = MathF.Min(d, MathF.Abs(MathF.Sqrt(cx * cx + cz * cz) - 1f));
-                }
-            }
-            float a = Mathf.Clamp01((lineW - d) * ppm + 0.5f);
-            var c = grass + (new NV3(0.96f, 0.97f, 0.95f) - grass) * a;
-            return Fx.C32(c.X, c.Y, c.Z);
-        }, true);
-    }
-
-    static float Seg(float px, float pz, float ax, float az, float bx, float bz)
-    {
-        float vx = bx - ax, vz = bz - az, wx = px - ax, wz = pz - az;
-        float t = Mathf.Clamp01((wx * vx + wz * vz) / (vx * vx + vz * vz + 1e-6f));
-        float dx = px - (ax + vx * t), dz = pz - (az + vz * t);
-        return MathF.Sqrt(dx * dx + dz * dz);
-    }
-
-    /// A box drawn from the goal line ex, depth dx (signed, into the pitch), half width hw.
-    static float Box(float px, float pz, float ex, float dx, float hw)
-    {
-        float ix = ex - dx;
-        return MathF.Min(MathF.Min(Seg(px, pz, ex, -hw, ix, -hw), Seg(px, pz, ex, hw, ix, hw)), Seg(px, pz, ix, -hw, ix, hw));
-    }
-
-    static Texture2D NetTexture() => Fx.Texture(128, 128, (x, y) =>
-    {
-        float u = (x % 32) / 32f, v = (y % 32) / 32f;
-        float d = MathF.Min(MathF.Min(u, 1f - u), MathF.Min(v, 1f - v));
-        float a = Mathf.Clamp01((0.07f - d) * 40f);
-        return new Color32(255, 255, 255, (byte)(a * 255));
-    });
 }

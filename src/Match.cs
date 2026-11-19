@@ -49,7 +49,7 @@ internal static class Match
 
     internal static ulong Me => Net.Me != 0 ? Net.Me : 1;
     internal static bool IsHost => Exists && Host == Me;
-    internal static readonly float[] BallSizes = { 0.75f, 1.15f, 1.8f };
+    internal static readonly float[] BallSizes = { 0.75f, 1.15f, 1.5f }; // Mega still fits under the bar
     internal static readonly string[] BallSizeNames = { "Normal", "Big", "Mega" };
     internal static float Now => Time.unscaledTime;
 
@@ -180,7 +180,7 @@ internal static class Match
     {
         Phase = p;
         PhaseEnd = Now + seconds;
-        if (Ball != null) Ball.Freeze(p != Phase.Live);
+        if (Ball != null) Ball.Freeze(p == Phase.Kickoff || p == Phase.Over); // after a goal it flies on into the net
         if (p == Phase.Kickoff) Hud.Countdown(PhaseEnd);
         Notify();
     }
@@ -220,6 +220,7 @@ internal static class Match
             SendBall(true, Ball.LastHitSpeed);
             if (Ball.LastHitSpeed > Plugin.FireSpeed.Value * 1.35f && Plugin.Fire.Value) Hud.Flash("FIRE SHOT!", Fx.C(1f, 0.55f, 0.1f));
         }
+        Arena.NetTouch(Ball, Now);
         // the reference game calls goals and rescues a lost ball
         if (Ball.Owner == Me && Phase == Phase.Live)
         {
@@ -242,6 +243,7 @@ internal static class Match
         if (!Exists) return;
         Ball?.IgnorePlayers();
         Ball?.Tick(Time.deltaTime, now, cam);
+        Arena?.Tick(now);
 
         if (Phase == Phase.Live && IsHost)
         {

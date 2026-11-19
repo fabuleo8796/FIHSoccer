@@ -4,10 +4,11 @@ A soccer mod for **Flipping is Hard**: a pitch up in the sky, a real ball you hi
 
 ## What's in it
 
+- **Modeled in Blender.** A floating island, a striped pitch, glowing boards, goals with real strand nets that ripple when the ball hits them, the ball and the team gems. `blender/model.py` builds everything and exports it into the DLL. To rebuild, run `blender -b --factory-startup --python blender/model.py`.
 - **Real ball physics.** The ball bounces off the boards, posts, crossbar and nets. The harder and faster you flip into it, the harder it flies.
 - **Fire shots.** A fast ball catches fire, with a flame trail, sparks and smoke. A really hard hit sets off a fire ring and a "FIRE SHOT!" banner.
 - **Double jump.** Press Space again in the air, once per jump. It only works on the pitch.
-- **Matches.** Red against blue, with a kickoff countdown, goals, a "GOAL!" banner and the final result. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes.
+- **Matches.** Red against blue, with a kickoff countdown, goals, a "GOAL!" banner and the final result. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes (Normal, Big, Mega).
 - **Multiplayer.** Everyone in your Steam lobby who has FIH Soccer gets the match. It runs on its own Steam peer-to-peer channel, completely separate from the game's own netcode.
 - **Its own menu.** Press **Insert** to start a match, join a team, go back to the pitch, reset the ball, end the match, turn the switches on or off, and see who's playing.
 

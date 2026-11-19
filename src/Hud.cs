@@ -132,8 +132,9 @@ internal static class Hud
                 if (p == null || !Match.Arena.OnPitch(Fx.N(p.transform.position))) continue;
                 seen.Add(owner);
                 if (!markers.TryGetValue(owner, out var m) || m == null) markers[owner] = m = MakeMarker();
-                m.transform.position = p.transform.position + Vector3.up * 2.1f;
-                m.transform.rotation = cam.transform.rotation;
+                float t = Time.time;
+                m.transform.position = p.transform.position + Vector3.up * (2.1f + 0.08f * MathF.Sin(t * 3f + owner));
+                m.transform.rotation = Quaternion.Euler(0f, (t * 120f + owner * 40f) % 360f, 0f);
                 var mr = m.GetComponent<MeshRenderer>();
                 Fx.Paint(mr.material, team == 0 ? Arena.Red : Arena.Blue);
             }
@@ -155,11 +156,11 @@ internal static class Hud
         return null;
     }
 
-    /// A small down-pointing triangle with a ring, in the team colour.
+    /// The gem modeled in Blender, pointing down, spinning, in the team colour.
     static GameObject MakeMarker()
     {
-        markerMesh ??= TriangleMesh();
-        markerMat ??= Fx.Unlit(Color.white);
+        markerMesh ??= Models.MeshOf(Models.Get("marker")[0]);
+        markerMat ??= Fx.Lit(Color.white, null, 0.8f);
         var go = new GameObject("FIHSoccer marker");
         Object.DontDestroyOnLoad(go);
         go.AddComponent<MeshFilter>().sharedMesh = markerMesh;
@@ -167,13 +168,5 @@ internal static class Hud
         mr.material = markerMat;
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         return go;
-    }
-
-    static Mesh TriangleMesh()
-    {
-        var v = new List<NV3> { new(-0.28f, 0.2f, 0), new(0.28f, 0.2f, 0), new(0, -0.22f, 0), new(-0.28f, 0.2f, 0.001f), new(0.28f, 0.2f, 0.001f), new(0, -0.22f, 0.001f) };
-        var n = new List<NV3> { -NV3.UnitZ, -NV3.UnitZ, -NV3.UnitZ, NV3.UnitZ, NV3.UnitZ, NV3.UnitZ };
-        var u = new List<System.Numerics.Vector2> { new(0, 1), new(1, 1), new(0.5f, 0), new(0, 1), new(1, 1), new(0.5f, 0) };
-        return Fx.MeshFrom("Marker", v, n, u, new List<int> { 0, 1, 2, 3, 5, 4 });
     }
 }
