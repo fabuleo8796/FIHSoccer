@@ -1,0 +1,5 @@
+_private/
+bin/
+obj/
+release/*.dll
+release/*.zip

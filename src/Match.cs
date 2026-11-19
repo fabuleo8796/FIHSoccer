@@ -1,0 +1,453 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using NV3 = System.Numerics.Vector3;
+using Object = UnityEngine.Object;
+
+namespace FIHSoccer;
+
+internal enum Phase : byte { Kickoff, Live, Goal, Over }
+
+internal sealed class Peer
+{
+    public int OwnerId = -1, Team;
+    public bool Joined;
+    public float LastSeen;
+    public string Name = "";
+}
+
+/// The match: who hosts it, the pitch, the ball, the score, the clock and the phases (kickoff countdown, play, goal
+/// celebration, final whistle), shared with every modded player in the lobby. The host runs the clock; whoever touched
+/// the ball last is the reference for the ball and calls goals. Everything also works alone (no lobby, no Steam).
+internal static class Match
+{
+    const byte Ver = 1;
+    const byte MHello = 1, MMatch = 2, MBall = 3, MKick = 4, MGoal = 5, MEnd = 6;
+
+    internal static bool Exists, Joined;
+    internal static int Id;
+    internal static ulong Host;
+    internal static NV3 Center;
+    internal static int Minutes = 5, BallSizeIndex;
+    internal static float TimeLeft;
+    internal static int ScoreR, ScoreB;
+    internal static Phase Phase;
+    internal static float PhaseEnd;
+    internal static int LastScorer = -1;
+    internal static Arena Arena;
+    internal static Ball Ball;
+    internal static int MyTeam;
+    internal static readonly Dictionary<ulong, Peer> Peers = new();
+    internal static event Action Changed;
+
+    static float nextHello, nextMatch, nextLobby, lastHostMsg;
+    static NV3 returnPos;
+    static bool hasReturn;
+    static ulong lobby;
+
+    internal static ulong Me => Net.Me != 0 ? Net.Me : 1;
+    internal static bool IsHost => Exists && Host == Me;
+    internal static readonly float[] BallSizes = { 0.75f, 1.15f, 1.8f };
+    internal static readonly string[] BallSizeNames = { "Normal", "Big", "Mega" };
+    internal static float Now => Time.unscaledTime;
+
+    static void Notify() { try { Changed?.Invoke(); } catch (Exception e) { Plugin.Logger.LogError(e.ToString()); } }
+
+    // ---------------------------------------------------------------- local actions
+
+    internal static void Start()
+    {
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (me == null) { Ui.Toast("Get into a level first"); return; }
+        if (Exists) Cleanup(false);
+        var p = Fx.N(me.transform.position);
+        Create(new System.Random().Next(1, int.MaxValue), Me, new NV3(MathF.Round(p.X), MathF.Round(p.Y) + 160f, MathF.Round(p.Z)), Minutes, BallSizeIndex);
+        TimeLeft = Minutes * 60f;
+        ScoreR = ScoreB = 0;
+        Ball.Owner = Me;
+        Join(Teams().red <= Teams().blue ? 0 : 1);
+        SetPhase(Phase.Kickoff, 3.5f);
+        SendMatch();
+        Plugin.Logger.LogInfo($"started match {Id} ({Minutes} min, {BallSizeNames[BallSizeIndex]} ball)");
+    }
+
+    static void Create(int id, ulong host, NV3 center, int minutes, int ballSize)
+    {
+        Id = id; Host = host; Center = center; Minutes = minutes; BallSizeIndex = Math.Clamp(ballSize, 0, 2);
+        Arena = new Arena(center);
+        Ball = new Ball(Arena.BallStart, BallSizes[BallSizeIndex]);
+        Ball.Freeze(true);
+        Exists = true;
+        Joined = false;
+        lastHostMsg = Now;
+        Notify();
+    }
+
+    internal static void Join(int team)
+    {
+        if (!Exists) return;
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (!Joined && me != null) { returnPos = Fx.N(me.transform.position); hasReturn = true; }
+        Joined = true;
+        MyTeam = team;
+        Teleport(Arena.Spawn(team, (int)(Me % 3)));
+        SendHelloAll();
+        Notify();
+    }
+
+    internal static void SetTeam(int team)
+    {
+        MyTeam = team;
+        if (Joined) Teleport(Arena.Spawn(team, (int)(Me % 3)));
+        SendHelloAll();
+        Notify();
+    }
+
+    internal static void BackToPitch()
+    {
+        if (Exists && Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
+    }
+
+    internal static void Leave()
+    {
+        if (!Joined) return;
+        Joined = false;
+        if (hasReturn) Teleport(returnPos);
+        hasReturn = false;
+        SendHelloAll();
+        Notify();
+    }
+
+    internal static void ResetBall()
+    {
+        if (!Exists) return;
+        Ball.Owner = Me;
+        Ball.KickSeq += 2;
+        Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
+        SendBall(true, 0f);
+    }
+
+    internal static void End()
+    {
+        if (!Exists) return;
+        if (IsHost) Broadcast(w => { w.Write(MEnd); w.Write(Id); w.Write(ScoreR); w.Write(ScoreB); }, true);
+        Over();
+    }
+
+    internal static void SetMinutes(int m)
+    {
+        Minutes = m;
+        if (IsHost) { TimeLeft = Math.Min(TimeLeft, m * 60f); SendMatch(); }
+        Notify();
+    }
+
+    internal static void SetBallSize(int i)
+    {
+        BallSizeIndex = Math.Clamp(i, 0, 2);
+        if (Exists && IsHost) { Ball.Resize(BallSizes[BallSizeIndex]); SendMatch(); }
+        Notify();
+    }
+
+    /// The final whistle: the result shows for a few seconds, then the pitch goes away.
+    static void Over()
+    {
+        SetPhase(Phase.Over, 6f);
+        Ball?.Freeze(true);
+        Hud.Final(ScoreR, ScoreB);
+        Notify();
+    }
+
+    static void Cleanup(bool sendBack)
+    {
+        if (sendBack && Joined && hasReturn) Teleport(returnPos);
+        Arena?.Destroy(); Ball?.Destroy();
+        Arena = null; Ball = null;
+        Exists = Joined = false;
+        hasReturn = false;
+        Notify();
+    }
+
+    internal static (int red, int blue) Teams()
+    {
+        int r = 0, b = 0;
+        foreach (var p in Peers.Values) if (p.Joined) { if (p.Team == 0) r++; else b++; }
+        return (r, b);
+    }
+
+    static void SetPhase(Phase p, float seconds)
+    {
+        Phase = p;
+        PhaseEnd = Now + seconds;
+        if (Ball != null) Ball.Freeze(p != Phase.Live);
+        if (p == Phase.Kickoff) Hud.Countdown(PhaseEnd);
+        Notify();
+    }
+
+    internal static void Teleport(NV3 to)
+    {
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (me == null) return;
+        var face = Center - to; face.Y = 0;
+        var rot = face.LengthSquared() > 0.01f ? Quaternion.LookRotation(Fx.V(NV3.Normalize(face)), Vector3.up) : me.transform.rotation;
+        bool done = false;
+        try
+        {
+            var target = new GameObject("FIHSoccer spawn");
+            target.transform.position = Fx.V(to);
+            target.transform.rotation = rot;
+            if (me.playerTeleportController != null) { me.playerTeleportController.TeleportTo(target.transform); done = true; }
+            Object.Destroy(target);
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("game teleport: " + e.Message); }
+        if (!done)
+        {
+            me.rb.position = Fx.V(to);
+            me.transform.position = Fx.V(to);
+        }
+        try { me.rb.linearVelocity = Vector3.zero; me.rb.angularVelocity = Vector3.zero; } catch { }
+    }
+
+    // ---------------------------------------------------------------- every frame / physics step
+
+    internal static void FixedTick()
+    {
+        if (!Exists || Ball == null) return;
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (Joined && Phase == Phase.Live && Ball.TryKick(me, Now))
+        {
+            SendBall(true, Ball.LastHitSpeed);
+            if (Ball.LastHitSpeed > Plugin.FireSpeed.Value * 1.35f && Plugin.Fire.Value) Hud.Flash("FIRE SHOT!", Fx.C(1f, 0.55f, 0.1f));
+        }
+        // the reference game calls goals and rescues a lost ball
+        if (Ball.Owner == Me && Phase == Phase.Live)
+        {
+            int s = Arena.Scored(Ball.Pos, Ball.Radius);
+            if (s >= 0)
+            {
+                if (s == 0) ScoreR++; else ScoreB++;
+                Broadcast(w => { w.Write(MGoal); w.Write(Id); w.Write((byte)s); w.Write(ScoreR); w.Write(ScoreB); }, true);
+                Goal(s);
+            }
+            else if (Arena.Lost(Ball.Pos)) ResetBall();
+        }
+    }
+
+    internal static void Tick(Camera cam)
+    {
+        float now = Now;
+        Lobby(now);
+        Receive(now);
+        if (!Exists) return;
+        Ball?.IgnorePlayers();
+        Ball?.Tick(Time.deltaTime, now, cam);
+
+        if (Phase == Phase.Live && IsHost)
+        {
+            TimeLeft -= Time.deltaTime;
+            if (TimeLeft <= 0f) { TimeLeft = 0f; End(); }
+        }
+        if (now >= PhaseEnd)
+        {
+            switch (Phase)
+            {
+                case Phase.Goal:
+                    Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
+                    if (IsHost) { Ball.Owner = Me; Ball.KickSeq += 2; }
+                    if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
+                    SetPhase(Phase.Kickoff, 3f);
+                    break;
+                case Phase.Kickoff:
+                    SetPhase(Phase.Live, 99999f);
+                    Ball.Burst(Arena.BallStart, Color.white, 30, 6f);
+                    break;
+                case Phase.Over:
+                    Cleanup(true);
+                    return;
+            }
+        }
+        if (Ball != null && Ball.Owner == Me && now >= nextBall) { nextBall = now + 0.05f; SendBall(false, 0f); }
+        if (IsHost && now >= nextMatch) { nextMatch = now + 1f; SendMatch(); }
+        if (!IsHost && now - lastHostMsg > 8f) { Ui.Toast("The match host left: match over"); Over(); lastHostMsg = now + 100f; }
+    }
+
+    static float nextBall;
+
+    static void Goal(int team)
+    {
+        LastScorer = team;
+        SetPhase(Phase.Goal, 3f);
+        Ball.Burst(Ball.Pos, team == 0 ? Arena.Red : Arena.Blue, 120, 14f);
+        Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
+    }
+
+    // ---------------------------------------------------------------- network
+
+    static void Lobby(float now)
+    {
+        if (!Net.Ready()) return;
+        if (now >= nextLobby)
+        {
+            nextLobby = now + 2f;
+            lobby = Net.CurrentLobby();
+            var members = Net.LobbyMembers(lobby);
+            foreach (var id in Peers.Keys.ToList())
+                if (!members.Contains(id) || now - Peers[id].LastSeen > 12f) { Peers.Remove(id); Notify(); }
+        }
+        if (now >= nextHello) { nextHello = now + 2.5f; SendHelloAll(); }
+    }
+
+    static void SendHelloAll()
+    {
+        if (!Net.Ready() || lobby == 0) return;
+        var buf = Pack(w =>
+        {
+            w.Write(MHello); w.Write(Ver); w.Write(LocalOwnerId()); w.Write((byte)MyTeam); w.Write(Exists ? Id : 0); w.Write(Joined);
+        });
+        foreach (var id in Net.LobbyMembers(lobby)) Net.Send(id, buf, buf.Length, true);
+    }
+
+    static int LocalOwnerId()
+    {
+        try { var p = EHS.PlayerRef.LocalPlayer; return p != null ? p.OwnerId : -1; }
+        catch { return -1; }
+    }
+
+    static void SendMatch()
+    {
+        if (!Exists) return;
+        Broadcast(w =>
+        {
+            w.Write(MMatch); w.Write(Id); w.Write(Host);
+            w.Write(Center.X); w.Write(Center.Y); w.Write(Center.Z);
+            w.Write((byte)Minutes); w.Write((byte)BallSizeIndex);
+            w.Write(TimeLeft); w.Write(ScoreR); w.Write(ScoreB);
+            w.Write((byte)Phase); w.Write(MathF.Max(0f, PhaseEnd - Now));
+        }, true);
+    }
+
+    static void SendBall(bool kick, float hitSpeed)
+    {
+        if (!Exists || Ball == null) return;
+        var p = Ball.Pos; var v = Ball.Vel; var s = Ball.Spin;
+        Broadcast(w =>
+        {
+            w.Write(kick ? MKick : MBall); w.Write(Id); w.Write(Ball.Owner); w.Write(Ball.KickSeq);
+            w.Write(p.X); w.Write(p.Y); w.Write(p.Z); w.Write(v.X); w.Write(v.Y); w.Write(v.Z); w.Write(s.X); w.Write(s.Y); w.Write(s.Z);
+            w.Write(hitSpeed);
+        }, kick);
+    }
+
+    static byte[] Pack(Action<BinaryWriter> write)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms)) write(w);
+        return ms.ToArray();
+    }
+
+    static void Broadcast(Action<BinaryWriter> write, bool reliable)
+    {
+        if (Peers.Count == 0 || !Net.Ready()) return;
+        var buf = Pack(write);
+        foreach (var id in Peers.Keys) Net.Send(id, buf, buf.Length, reliable);
+    }
+
+    static void Receive(float now)
+    {
+        if (!Net.Ready()) return;
+        foreach (var (from, data) in Net.Receive())
+        {
+            try { Handle(from, data, now); }
+            catch (Exception e) { Plugin.Logger.LogWarning($"bad message from {from}: {e.Message}"); }
+        }
+    }
+
+    static void Handle(ulong from, byte[] data, float now)
+    {
+        using var r = new BinaryReader(new MemoryStream(data));
+        byte type = r.ReadByte();
+        if (type == MHello)
+        {
+            if (lobby == 0 || !Net.LobbyMembers(lobby).Contains(from)) return;
+            r.ReadByte();
+            bool isNew = !Peers.TryGetValue(from, out var p);
+            if (isNew) { p = new Peer { Name = Net.Name(from) }; Peers[from] = p; Plugin.Logger.LogInfo($"soccer peer: {p.Name}"); SendHelloAll(); }
+            p.OwnerId = r.ReadInt32(); p.Team = r.ReadByte(); r.ReadInt32(); p.Joined = r.ReadBoolean(); p.LastSeen = now;
+            if (isNew && IsHost) SendMatch();
+            Notify();
+            return;
+        }
+        if (!Peers.TryGetValue(from, out var peer)) return; // only modded players in our lobby
+        peer.LastSeen = now;
+        int id = r.ReadInt32();
+        switch (type)
+        {
+            case MMatch:
+            {
+                ulong host = r.ReadUInt64();
+                var c = new NV3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                int minutes = r.ReadByte(), size = r.ReadByte();
+                float left = r.ReadSingle(); int sr = r.ReadInt32(), sb = r.ReadInt32();
+                var phase = (Phase)r.ReadByte(); float phaseLeft = r.ReadSingle();
+                if (!Exists || id != Id)
+                {
+                    if (Exists && Joined && IsHost) return; // we host our own match: keep it
+                    if (Exists) Cleanup(true);
+                    Create(id, host, c, minutes, size);
+                    Ui.Toast($"⚽ {Net.Name(host)} started a soccer match! {Ui.KeyName(Plugin.MenuKey.Value)} to join");
+                }
+                lastHostMsg = now;
+                Minutes = minutes;
+                if (size != BallSizeIndex) { BallSizeIndex = size; Ball.Resize(BallSizes[size]); }
+                TimeLeft = left; ScoreR = Math.Max(ScoreR, sr); ScoreB = Math.Max(ScoreB, sb);
+                if (phase != Phase && phase != Phase.Goal)
+                {
+                    if (phase == Phase.Over) Over();
+                    else SetPhase(phase, phase == Phase.Live ? 99999f : phaseLeft);
+                }
+                Notify();
+                break;
+            }
+            case MBall:
+            case MKick:
+            {
+                if (!Exists || id != Id || Ball == null) return;
+                ulong owner = r.ReadUInt64(); int seq = r.ReadInt32();
+                var p = new NV3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var v = new NV3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                var s = new NV3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                float hit = r.ReadSingle();
+                bool newer = seq > Ball.KickSeq || (seq == Ball.KickSeq && (owner == Ball.Owner || owner > Ball.Owner));
+                if (!newer) return;
+                Ball.Owner = owner; Ball.KickSeq = seq;
+                if (type == MKick) { Ball.SetState(p, v, s); if (hit > 0f) Ball.HitFx(p, hit); }
+                else Ball.Correct(p, v, s, 0.05f);
+                break;
+            }
+            case MGoal:
+            {
+                if (!Exists || id != Id) return;
+                int team = r.ReadByte(); int sr = r.ReadInt32(), sb = r.ReadInt32();
+                if (sr <= ScoreR && sb <= ScoreB) return; // we already have this goal
+                ScoreR = Math.Max(ScoreR, sr); ScoreB = Math.Max(ScoreB, sb);
+                Goal(team);
+                break;
+            }
+            case MEnd:
+            {
+                if (!Exists || id != Id) return;
+                ScoreR = r.ReadInt32(); ScoreB = r.ReadInt32();
+                Over();
+                break;
+            }
+        }
+    }
+
+    /// Modded players in the lobby with their team, for the menu and the markers.
+    internal static IEnumerable<(string name, int team, bool joined, int owner)> Players()
+    {
+        yield return (Net.Me != 0 ? Net.Name(Net.Me) + " (you)" : "You", MyTeam, Joined, LocalOwnerId());
+        foreach (var p in Peers.Values) yield return (p.Name, p.Team, p.Joined, p.OwnerId);
+    }
+}
