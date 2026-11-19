@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using TMPro;
 using UnityEngine;
@@ -75,6 +76,7 @@ internal static class Ui
 
     public static void Tick()
     {
+        Clicks();
         if (toast == null || !toast.activeSelf) return;
         float left = toastUntil - Time.unscaledTime;
         if (left <= 0f) { toast.SetActive(false); return; }
@@ -132,14 +134,45 @@ internal static class Ui
         return label;
     }
 
+    sealed class Hit { public RectTransform Rt; public Canvas Canvas; public Action Act; public int Seq; }
+    static readonly List<Hit> hits = new();
+    static int hitSeq;
+
+    /// A clickable area. We test the mouse against it ourselves (Clicks, every frame) instead of relying on the game's
+    /// EventSystem, whose UI input the game may have switched off while playing: the soccer menus then ignored clicks.
     internal static void Click(GameObject go, Graphic target, Action click)
     {
-        var button = go.AddComponent<Button>();
-        button.transition = Selectable.Transition.None;
-        button.navigation = new Navigation { mode = Navigation.Mode.None };
-        button.targetGraphic = target;
-        target.raycastTarget = true;
-        button.onClick.AddListener((UnityAction)new Action(() => Safe(click)));
+        if (target != null) target.raycastTarget = true; // still blocks the game's own UI underneath
+        var rt = go.transform.TryCast<RectTransform>();
+        if (rt == null) return;
+        Canvas canvas = null;
+        for (var t = go.transform; t != null && canvas == null; t = t.parent) canvas = t.gameObject.GetComponent<Canvas>();
+        hits.Add(new Hit { Rt = rt, Canvas = canvas, Act = click, Seq = ++hitSeq });
+    }
+
+    /// The topmost visible clickable area under the mouse gets the click (highest canvas, then the latest made).
+    static void Clicks()
+    {
+        var mouse = Mouse.current;
+        if (mouse == null || !mouse.leftButton.wasPressedThisFrame) return;
+        var m = mouse.position.ReadValue();
+        Hit best = null;
+        int bestOrder = int.MinValue;
+        for (int i = hits.Count - 1; i >= 0; i--)
+        {
+            var h = hits[i];
+            if (h.Rt == null) { hits.RemoveAt(i); continue; }
+            if (!h.Rt.gameObject.activeInHierarchy || (h.Canvas != null && !h.Canvas.isActiveAndEnabled)) continue;
+            var r = h.Rt.rect;
+            var a = h.Rt.TransformPoint(new Vector3(r.xMin, r.yMin, 0f));
+            var b = h.Rt.TransformPoint(new Vector3(r.xMax, r.yMax, 0f));
+            if (m.x < Math.Min(a.x, b.x) || m.x > Math.Max(a.x, b.x) || m.y < Math.Min(a.y, b.y) || m.y > Math.Max(a.y, b.y)) continue;
+            int order = h.Canvas != null ? h.Canvas.sortingOrder : 0;
+            if (best == null || order > bestOrder || (order == bestOrder && h.Seq > best.Seq)) { best = h; bestOrder = order; }
+        }
+        if (best == null || best.Act == null) return;
+        Sfx.Play("click", 0.5f);
+        Safe(best.Act);
     }
 
     internal static void Section(Transform parent, string text, float x, float y, float w)

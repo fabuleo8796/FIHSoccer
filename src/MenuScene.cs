@@ -50,7 +50,7 @@ internal static class MenuScene
             arena = new Arena(Center);
             try { Models.Spawn("menu", root.transform); }
             catch (Exception e) { Plugin.Logger.LogWarning("home sky: " + e.Message); }
-            ball = new Ball(arena.BallStart, 0.75f) { GroundY = Center.Y };
+            ball = new Ball(arena.BallStart, 0.75f) { GroundY = Center.Y, ArenaCenter = Center };
             MakeBots();
             MakeCamera();
             MakeSun();
@@ -273,6 +273,8 @@ internal static class MenuScene
                 LastGoalAt = now;
                 float side = s == 0 ? 1f : -1f;
                 Effects.Goal(s, Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
+                Sfx.Play("cheer", 0.3f);
+                Sfx.Play("horn", 0.22f);
                 goalUntil = now + 3.2f;
             }
             else if (arena.Lost(b)) Reset(now);

@@ -38,8 +38,9 @@ internal static unsafe class Net
 
     internal static void Resolve() => NativeLibrary.SetDllImportResolver(typeof(Net).Assembly, Find);
 
+    /// The game keeps its native DLLs where .NET doesn't look (kit trap 27): hand back the copies it already loaded.
     static IntPtr Find(string name, Assembly assembly, DllImportSearchPath? path) =>
-        name == Lib ? GetModuleHandleW("steam_api64.dll") : IntPtr.Zero;
+        name == Lib ? GetModuleHandleW("steam_api64.dll") : name == "fmodstudio" ? GetModuleHandleW("fmodstudio.dll") : IntPtr.Zero;
 
     /// False until the game's own Steam is up (never call Steam before that: kit trap 27).
     internal static bool Ready()

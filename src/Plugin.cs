@@ -18,12 +18,12 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.2.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.2.1";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch;
-    internal static ConfigEntry<float> FireSpeed, KickPower;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay;
+    internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume;
 
     public override void Load()
     {
@@ -37,6 +37,8 @@ public class Plugin : BasePlugin
         KickPower = Config.Bind("Soccer", "KickPower", 1.25f, "How hard Flippy hits the ball (1 = plain bounce).");
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
         AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");
+        QuickPlay = Config.Bind("Home", "QuickPlay", true, "PLAY goes straight to the pitch on the multiplayer save (it hosts a lobby your friends can join; your own runs are never touched). Off: the game's save list.");
+        SoundVolume = Config.Bind("Soccer", "SoundVolume", 0.8f, "Volume of the soccer sounds (0 = off).");
         Stats.Load();
 
         Net.Resolve();

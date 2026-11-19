@@ -13,7 +13,10 @@ namespace FIHSoccer;
 internal static class LoadScreen
 {
     internal static bool Armed;
-    static bool joinMode, started;
+    static bool joinMode, started, quick;
+    static int quickStep;
+    static float cinematicSeen = -1f, nextCinematicLook;
+    static IntPtr skippedCinematic;
     static GameObject go;
     static CanvasGroup group;
     static RawImage world;
@@ -39,10 +42,25 @@ internal static class LoadScreen
 
     internal static bool Showing => go != null && go.activeSelf;
 
+    /// PLAY on the home screen: the loading screen covers everything at once, and behind it the game's StartGame
+    /// panel opens, the multiplayer save is picked and started, so the save list never shows. If the game doesn't
+    /// start within 8 s (a question we didn't expect), the screen gives way to the game's save list.
+    internal static void QuickStart()
+    {
+        Arm(false);
+        if (!Plugin.QuickPlay.Value) { MenuHook.PressPlay(); return; }
+        quick = true;
+        quickStep = 0;
+        Begin();
+    }
+
     internal static void Begin()
     {
+        if (Showing) return; // already covering (quick play): the world load just continues under it
         try
         {
+            Sfx.Play("wipe", 0.7f);
+            cinematicSeen = -1f;
             Build();
             MenuScene.SetVisible(true); // the world keeps turning behind the loading screen
             go.SetActive(true);
@@ -156,7 +174,14 @@ internal static class LoadScreen
             if (f >= 1f) { go.SetActive(false); Armed = false; MenuScene.Destroy(); }
             return;
         }
-        if (MenuHook.InMenu) { Cancel(); return; }
+        if (MenuHook.InMenu)
+        {
+            if (quick && quickStep < 4) { Quick(t); return; }
+            Cancel();
+            return;
+        }
+        quick = false;
+        SkipCinematic(now);
 
         var me = EHS.PlayerRef.LocalPlayer;
         if (me != null && playerSeenAt < 0f) playerSeenAt = now;
@@ -178,8 +203,49 @@ internal static class LoadScreen
         if (t > 40f) Done();
     }
 
+    static void Quick(float t)
+    {
+        if (quickStep == 0 && t > 0.15f) { quickStep = 1; MenuHook.PressPlay(); }
+        else if (quickStep == 1 && t > 0.6f) { quickStep = 2; MenuHook.SelectSoccerSlot(); }
+        else if (quickStep == 2 && t > 1.0f) { quickStep = 3; MenuHook.StartSelected(); }
+        else if (quickStep == 3 && t > 8f)
+        {
+            quickStep = 4;
+            quick = false;
+            go.SetActive(false); // still armed: the loading screen comes back when the world loads
+            Plugin.Logger.LogWarning("quick play didn't start the game: showing the save list");
+            Ui.Toast("Pick a save, then Start");
+        }
+    }
+
+    /// The new-world intro (Scene_Cinematic_Intro, with its voice lines) would play under the loading screen: skip it
+    /// the way the game's own skip does.
+    static void SkipCinematic(float now)
+    {
+        if (now < nextCinematicLook) return;
+        nextCinematicLook = now + 0.25f;
+        try
+        {
+            var found = Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<EHS.CinematicManager>());
+            var cm = found != null && found.Length > 0 ? found[0].TryCast<EHS.CinematicManager>() : null;
+            if (cm == null || cm.Pointer == skippedCinematic) { cinematicSeen = -1f; return; }
+            if (cinematicSeen < 0f) { cinematicSeen = now; return; }
+            if (now - cinematicSeen < 0.4f) return; // let it start before skipping it
+            skippedCinematic = cm.Pointer;
+            cm.LoadNextSceneOnSkip();
+            Plugin.Logger.LogInfo("skipped the intro cinematic");
+        }
+        catch (Exception e)
+        {
+            nextCinematicLook = now + 5f;
+            Plugin.Logger.LogWarning("intro cinematic: " + e.Message);
+        }
+    }
+
     static void Done()
     {
-        if (doneAt < 0f) doneAt = Time.unscaledTime;
+        if (doneAt >= 0f) return;
+        doneAt = Time.unscaledTime;
+        Ui.Safe(Match.Kickoff); // the countdown starts now, as the screen fades, so it's seen
     }
 }

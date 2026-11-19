@@ -17,7 +17,10 @@ internal static class Hud
     static TextMeshProUGUI red, blue, clock, banner, sub;
     static RectTransform bannerRt;
     static float bannerUntil, bannerStart, countdownEnd;
-    static bool built;
+    static bool built, finalPaused;
+    static int lastCount = -1;
+    static RectTransform finalPanel, rematch;
+    static TextMeshProUGUI waiting;
 
     static void Build()
     {
@@ -57,6 +60,42 @@ internal static class Hud
         bannerGroup.blocksRaycasts = false;
         bannerGroup.alpha = 0f;
         boardGroup.alpha = 0f;
+
+        // full time: REMATCH (the host) and LEAVE, under the result
+        finalPanel = Ui.Node(root.transform, "Full time");
+        Ui.Anchor(finalPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -150f), new Vector2(540f, 64f));
+        rematch = Ui.At(finalPanel, "Rematch", 0f, 0f, 260f, 64f);
+        var rb2 = Ui.Fill(rematch, Ui.rounded, Ui.Accent, true);
+        Ui.Label(rematch, "REMATCH", Ui.semiBold, 24f, Ui.AccentText, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center).characterSpacing = 4f;
+        Ui.Click(rematch.gameObject, rb2, Match.Restart);
+        waiting = Ui.Label(finalPanel, "Waiting for the host…", Ui.medium, 20f, Ui.Dim, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center);
+        var leave = Ui.At(finalPanel, "Leave", 280f, 0f, 260f, 64f);
+        var lb2 = Ui.Fill(leave, Ui.rounded, Fx.C(0.06f, 0.07f, 0.1f, 0.85f), true);
+        Ui.Label(leave, "LEAVE", Ui.semiBold, 24f, Color.white, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center).characterSpacing = 4f;
+        Ui.Click(leave.gameObject, lb2, Match.Leave);
+        finalPanel.gameObject.SetActive(false);
+    }
+
+    internal static void ClearFinal()
+    {
+        bannerUntil = 0f;
+        countdownEnd = 0f;
+    }
+
+    /// The full-time buttons need the mouse: free the cursor and pause the game's controls while they're up.
+    static void FinalPanel()
+    {
+        bool show = Match.Exists && Match.Joined && Match.Phase == Phase.Over;
+        if (finalPanel.gameObject.activeSelf != show) finalPanel.gameObject.SetActive(show);
+        if (show)
+        {
+            rematch.gameObject.SetActive(Match.IsHost);
+            waiting.gameObject.SetActive(!Match.IsHost);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            if (!finalPaused && !Menu.IsOpen) { finalPaused = true; GameControls.Pause(); }
+        }
+        else if (finalPaused) { finalPaused = false; if (!Menu.IsOpen) GameControls.Resume(); }
     }
 
     static void Show(string text, string subtitle, Color color, float seconds)
@@ -70,20 +109,21 @@ internal static class Hud
         countdownEnd = 0f;
     }
 
-    internal static void Countdown(float end) { Build(); countdownEnd = end; bannerUntil = end + 0.8f; bannerStart = Time.unscaledTime; sub.text = "KICKOFF"; }
+    internal static void Countdown(float end) { Build(); countdownEnd = end; bannerUntil = end + 0.8f; bannerStart = Time.unscaledTime; sub.text = "KICKOFF"; lastCount = -1; }
     internal static void Flash(string text, Color c) { if (countdownEnd == 0f && Time.unscaledTime > bannerUntil - 0.2f) Show(text, "", c, 1.1f); }
     internal static void Goal(int team, bool ours) => Show("GOAL!", (team == 0 ? "RED" : "BLUE") + (ours ? " SCORES  ·  NICE ONE" : " SCORES"), team == 0 ? Arena.Red : Arena.Blue, 3f);
 
     internal static void Final(int r, int b)
     {
         string who = r == b ? "DRAW" : r > b ? "RED WINS" : "BLUE WINS";
-        Show(who, $"{r}  -  {b}", r == b ? Color.white : r > b ? Arena.Red : Arena.Blue, 6f);
+        Show(who, $"{r}  -  {b}", r == b ? Color.white : r > b ? Arena.Red : Arena.Blue, 30f);
     }
 
     internal static void Tick()
     {
-        if (!Match.Exists) { if (built) { boardGroup.alpha = 0f; bannerGroup.alpha = 0f; } return; }
+        if (!Match.Exists) { if (built) { boardGroup.alpha = 0f; bannerGroup.alpha = 0f; FinalPanel(); } return; }
         Build();
+        FinalPanel();
         boardGroup.alpha = 1f;
         red.text = Match.ScoreR.ToString();
         blue.text = Match.ScoreB.ToString();
@@ -96,6 +136,13 @@ internal static class Hud
         {
             float left = countdownEnd - now;
             banner.text = left > 0f ? ((int)MathF.Ceiling(left)).ToString() : "GO!";
+            int count = left > 0f ? (int)MathF.Ceiling(left) : 0;
+            if (count != lastCount)
+            {
+                lastCount = count;
+                if (count > 0) Sfx.Play("beep", 0.7f);
+                else { Sfx.Play("go", 0.8f); Sfx.Play("whistle", 0.7f); }
+            }
             banner.color = left > 0f ? Color.white : Fx.C(0.24f, 1f, 0.48f);
             float frac = left > 0f ? left - MathF.Floor(left) : 1f - (now - countdownEnd);
             bannerRt.localScale = Vector3.one * (1f + 0.35f * MathF.Max(0f, frac - 0.5f));

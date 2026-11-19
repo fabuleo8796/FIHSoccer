@@ -145,6 +145,7 @@ internal sealed class Arena
         lastTouch[team] = now;
         var dir = NV3.Normalize(n * 0.75f + NV3.Normalize(lv) * 0.25f);
         nets[team]?.Hit(at, dir, Math.Clamp(vn * 0.035f, 0.1f, 0.65f), now);
+        Sfx.At("net", Center + new NV3(at.X * flip, at.Y, at.Z * flip), Math.Clamp(vn / 20f, 0.3f, 1f), Sfx.Vary());
         ball.Soften(new NV3(n.X * flip, n.Y, n.Z * flip), 0.2f, 0.65f);
     }
 
@@ -270,6 +271,13 @@ internal sealed class Arena
     {
         var p = pos - Center;
         return MathF.Abs(p.X) < L / 2f + GoalD + 2f && MathF.Abs(p.Z) < W / 2f + 2f && p.Y > -3f && p.Y < WallH + 2f;
+    }
+
+    /// Out past the walls (it can't get there through them: something pushed it).
+    internal bool Outside(NV3 pos)
+    {
+        var p = pos - Center;
+        return MathF.Abs(p.X) > L / 2f + GoalD + 2f || MathF.Abs(p.Z) > W / 2f + 2f || p.Y > WallH + 3f;
     }
 
     internal bool Lost(NV3 pos) => (pos - Center).Y < -15f || (pos - Center).Length() > 120f;

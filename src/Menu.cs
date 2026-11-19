@@ -99,6 +99,8 @@ internal static class Menu
             }
             if (Match.IsHost)
             {
+                Button("Restart match", x, y, w, 46f, Ui.Accent, Ui.AccentText, Match.Restart);
+                y += 58f;
                 Button("Reset ball", x, y, w / 2f - 6f, 46f, Ui.Glass, Color.white, Match.ResetBall);
                 Button("End match", x + w / 2f + 6f, y, w / 2f - 6f, 46f, Fx.C(0.6f, 0.12f, 0.15f, 0.9f), Color.white, Match.End);
                 y += 60f;

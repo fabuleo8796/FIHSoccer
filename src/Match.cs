@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Il2CppInterop.Runtime;
 using UnityEngine;
 using NV3 = System.Numerics.Vector3;
 using Object = UnityEngine.Object;
@@ -24,7 +25,7 @@ internal sealed class Peer
 internal static class Match
 {
     const byte Ver = 1;
-    const byte MHello = 1, MMatch = 2, MBall = 3, MKick = 4, MGoal = 5, MEnd = 6;
+    const byte MHello = 1, MMatch = 2, MBall = 3, MKick = 4, MGoal = 5, MEnd = 6, MRestart = 7;
 
     internal static bool Exists, Joined;
     internal static int Id;
@@ -64,7 +65,7 @@ internal static class Match
         if (me == null) { Ui.Toast("Get into a level first"); return; }
         if (Exists) Cleanup(false);
         var p = Fx.N(me.transform.position);
-        Create(new System.Random().Next(1, int.MaxValue), Me, new NV3(MathF.Round(p.X), MathF.Round(p.Y) + 160f, MathF.Round(p.Z)), Minutes, BallSizeIndex);
+        Create(new System.Random().Next(1, int.MaxValue), Me, FreeSpot(p), Minutes, BallSizeIndex);
         TimeLeft = Minutes * 60f;
         ScoreR = ScoreB = 0;
         Ball.Owner = Me;
@@ -78,12 +79,83 @@ internal static class Match
     {
         Id = id; Host = host; Center = center; Minutes = minutes; BallSizeIndex = Math.Clamp(ballSize, 0, 2);
         Arena = new Arena(center);
-        Ball = new Ball(Arena.BallStart, BallSizes[BallSizeIndex]) { GroundY = center.Y };
+        Ball = new Ball(Arena.BallStart, BallSizes[BallSizeIndex]) { GroundY = center.Y, ArenaCenter = center };
         Ball.Freeze(true);
         Exists = true;
         Joined = false;
         lastHostMsg = Now;
         Notify();
+    }
+
+    /// Where the pitch goes: empty space beside the map, at about your height (no climbing progress from it). Each
+    /// spot is checked against the map's colliders and its meshes (decor has no colliders), from 350 m out to 2.6 km.
+    static NV3 FreeSpot(NV3 player)
+    {
+        var boxes = new List<(NV3 min, NV3 max)>();
+        try
+        {
+            foreach (var o in Object.FindObjectsOfType(Il2CppType.Of<MeshRenderer>()))
+            {
+                var r = o.TryCast<MeshRenderer>();
+                if (r == null || !r.enabled) continue;
+                var b = r.bounds;
+                var e = b.extents;
+                if (e.x > 1500f || e.y > 1500f || e.z > 1500f) continue; // sky domes and the like
+                boxes.Add((Fx.N(b.min), Fx.N(b.max)));
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("map bounds: " + e.Message); }
+        var half = new NV3(48f, 32f, 38f);
+        float[] dists = { 350f, 600f, 900f, 1300f, 1800f, 2600f };
+        foreach (float d in dists)
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * MathF.PI / 4f;
+                var c = new NV3(MathF.Round(player.X + MathF.Cos(a) * d), MathF.Round(player.Y - 3f), MathF.Round(player.Z + MathF.Sin(a) * d));
+                if (Physics.CheckBox(Fx.V(c), Fx.V(half), Quaternion.identity, -1, QueryTriggerInteraction.Ignore)) continue;
+                var lo = c - half;
+                var hi = c + half;
+                bool hit = false;
+                foreach (var (mn, mx) in boxes)
+                    if (mn.X < hi.X && mx.X > lo.X && mn.Y < hi.Y && mx.Y > lo.Y && mn.Z < hi.Z && mx.Z > lo.Z) { hit = true; break; }
+                if (hit) continue;
+                Plugin.Logger.LogInfo($"pitch placed {d:0} m from you, clear of the map ({boxes.Count} meshes checked)");
+                return c;
+            }
+        Plugin.Logger.LogWarning("no clear spot near the map: the pitch goes 3 km away");
+        return new NV3(MathF.Round(player.X + 3000f), MathF.Round(player.Y - 3f), MathF.Round(player.Z));
+    }
+
+    /// The kickoff again (host): after the loading screen, so the countdown is seen.
+    internal static void Kickoff()
+    {
+        if (!Exists || !IsHost || Phase == Phase.Over) return;
+        ResetBall();
+        if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
+        SetPhase(Phase.Kickoff, 3.5f);
+        SendMatch();
+    }
+
+    /// A rematch (host): score and clock back to the start, everyone to their side, kickoff.
+    internal static void Restart()
+    {
+        if (!Exists || !IsHost) return;
+        TimeLeft = Minutes * 60f;
+        Broadcast(w => { w.Write(MRestart); w.Write(Id); }, true);
+        Restarted();
+        SendMatch();
+    }
+
+    static void Restarted()
+    {
+        ScoreR = ScoreB = 0;
+        LastScorer = -1;
+        if (IsHost) { Ball.Owner = Me; Ball.KickSeq += 2; }
+        Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
+        if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
+        Hud.ClearFinal();
+        SetPhase(Phase.Kickoff, 3.5f);
+        Plugin.Logger.LogInfo("match restarted");
     }
 
     internal static void Join(int team)
@@ -154,7 +226,8 @@ internal static class Match
     /// The final whistle: the result shows for a few seconds, then the pitch goes away.
     static void Over()
     {
-        SetPhase(Phase.Over, 6f);
+        SetPhase(Phase.Over, 30f); // the full-time screen (REMATCH / LEAVE), then the pitch goes away
+        Sfx.Play("whistlelong", 0.9f);
         Ball?.Freeze(true);
         Hud.Final(ScoreR, ScoreB);
         if (Joined)
@@ -238,7 +311,7 @@ internal static class Match
                 Broadcast(w => { w.Write(MGoal); w.Write(Id); w.Write((byte)s); w.Write(ScoreR); w.Write(ScoreB); }, true);
                 Goal(s);
             }
-            else if (Arena.Lost(Ball.Pos)) ResetBall();
+            else if (Arena.Lost(Ball.Pos) || Arena.Outside(Ball.Pos)) ResetBall();
         }
     }
 
@@ -289,6 +362,8 @@ internal static class Match
         SetPhase(Phase.Goal, 3f);
         Ball.Burst(Ball.Pos, team == 0 ? Arena.Red : Arena.Blue, 120, 14f);
         Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
+        Sfx.Play("horn", 0.9f);
+        Sfx.Play("cheer", 0.8f);
         if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me) Stats.Add(ref Stats.Goals);
         float side = team == 0 ? 1f : -1f; // red scores in the +X goal
         Effects.Goal(team, Arena.Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
@@ -444,6 +519,13 @@ internal static class Match
                 if (sr <= ScoreR && sb <= ScoreB) return; // we already have this goal
                 ScoreR = Math.Max(ScoreR, sr); ScoreB = Math.Max(ScoreB, sb);
                 Goal(team);
+                break;
+            }
+            case MRestart:
+            {
+                if (!Exists || id != Id) return;
+                TimeLeft = Minutes * 60f;
+                Restarted();
                 break;
             }
             case MEnd:

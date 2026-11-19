@@ -194,6 +194,35 @@ internal static class MenuHook
         catch (Exception e) { Plugin.Logger.LogWarning("lobbies: " + e.Message); }
     }
 
+    /// Quick play: the multiplayer save (it hosts a lobby; the player's own runs stay untouched) in the save list the
+    /// StartGame button just opened.
+    internal static bool SelectSoccerSlot()
+    {
+        try
+        {
+            var sgm = manager != null ? manager.saveSlotManager : null;
+            if (sgm == null) return false;
+            int index = EHS.StartGameManager.MULTIPLAYER_SLOT_INDEX;
+            try { var slot = sgm.multiplayerSlot; if (slot != null) index = slot.SlotIndex; } catch { }
+            bool ok = sgm.TrySelectSlot(index);
+            Plugin.Logger.LogInfo($"quick play: multiplayer save (slot {index}) selected: {ok}");
+            return ok;
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("quick play, save: " + e.Message); return false; }
+    }
+
+    internal static void StartSelected()
+    {
+        try
+        {
+            var sgm = manager != null ? manager.saveSlotManager : null;
+            if (sgm == null) return;
+            sgm.OnGameStartClicked();
+            Plugin.Logger.LogInfo("quick play: start pressed");
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("quick play, start: " + e.Message); }
+    }
+
     /// The home column's buttons, by their object name (MainMenuUI_MainButton_*) or their label.
     static void MapButtons()
     {
@@ -222,6 +251,7 @@ internal static class MenuHook
             else if (Has("exit", "quit")) { if (Exit == null) Exit = b; }
             else
             {
+                if (!b.gameObject.activeInHierarchy) continue; // hidden ones (QQ, Connect) aren't for us either
                 string shown = label.Length > 0 ? label : name.Replace("MainMenuUI_MainButton_", "");
                 Others.Add((shown.ToUpperInvariant(), b));
             }

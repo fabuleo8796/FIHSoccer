@@ -28,7 +28,7 @@ internal static class HomeUI
         public RectTransform Rt;
         public CanvasGroup Group;
         public float X, Y, W, H, Delay, FromX, FromY, Off;
-        public bool Button;
+        public bool Button, WasHover;
         public Image Back, Bar;
         public Color BackColor, HoverColor;
     }
@@ -183,7 +183,7 @@ internal static class HomeUI
         var go = Ui.At(play.Rt, "Go", 478f, 22f, 60f, 60f);
         Ui.Fill(go, Ui.circle, Fx.C(0.024f, 0.17f, 0.08f, 0.92f));
         Raw(Ui.At(go, "Arrow", 12f, 10f, 40f, 40f), triangle);
-        Ui.Click(play.Rt.gameObject, play.Back, () => { LoadScreen.Arm(false); MenuHook.PressPlay(); });
+        Ui.Click(play.Rt.gameObject, play.Back, LoadScreen.QuickStart);
 
         // the column
         float y = 530f, delay = 0.24f;
@@ -430,6 +430,8 @@ internal static class HomeUI
             float e = 1f - (1f - k) * (1f - k) * (1f - k);
             it.Group.alpha = e;
             bool hover = it.Button && !panelOpen && mx >= it.X && mx <= it.X + it.W && my >= it.Y && my <= it.Y + it.H;
+            if (hover && !it.WasHover && t > 0.8f) Sfx.Play("hover", 0.45f);
+            it.WasHover = hover;
             it.Off += ((hover ? 14f : 0f) - it.Off) * Math.Min(1f, dt * 14f);
             it.Rt.anchoredPosition = new Vector2(it.X + it.Off + (1f - e) * it.FromX, -(it.Y + (1f - e) * it.FromY));
             if (it.Back != null) it.Back.color = Color.Lerp(it.BackColor, it.HoverColor, it.Off / 14f);

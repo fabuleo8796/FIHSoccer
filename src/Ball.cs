@@ -29,6 +29,9 @@ internal sealed class Ball
     readonly Trail trail;
     float prevVy;
     internal float GroundY = float.NaN; // the pitch's height (grass bits and dust when the ball slams down)
+    internal NV3 ArenaCenter;           // for the post and crossbar sounds
+    NV3 lastVel;
+    float quietUntil;
 
     public Ball(NV3 at, float radius)
     {
@@ -77,8 +80,29 @@ internal sealed class Ball
         fire?.Clear(); sparks?.Clear(); smoke?.Clear();
     }
 
+    void Bump(NV3 p, float dv)
+    {
+        var q = p - ArenaCenter;
+        float reach = Radius + 0.4f;
+        bool post = false;
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            float px = sx * Arena.L / 2f;
+            foreach (float sz in new[] { -Arena.GoalW / 2f, Arena.GoalW / 2f })
+            {
+                float dx = q.X - px, dz = q.Z - sz;
+                if (q.Y < Arena.GoalH + Radius && dx * dx + dz * dz < reach * reach) post = true;
+            }
+            float cx = q.X - px, cy = q.Y - Arena.GoalH;
+            if (MathF.Abs(q.Z) < Arena.GoalW / 2f + 0.2f && cx * cx + cy * cy < reach * reach) post = true;
+        }
+        Sfx.At(post ? "post" : "bounce", p, Math.Clamp(dv / 18f, 0.15f, 1f), Sfx.Vary());
+    }
+
     internal void SetState(NV3 pos, NV3 vel, NV3 spin)
     {
+        lastVel = vel;
+        quietUntil = Time.unscaledTime + 0.2f;
         rb.position = Fx.V(pos);
         Go.transform.position = Fx.V(pos);
         rb.linearVelocity = Fx.V(vel);
@@ -115,6 +139,7 @@ internal sealed class Ball
         float into = NV3.Dot(v, n);
         if (into <= 0f) return;
         var along = v - n * into;
+        quietUntil = Time.unscaledTime + 0.2f;
         rb.linearVelocity = Fx.V(n * (into * keepInto) + along * keepAlong);
         rb.angularVelocity = Fx.V(Spin * 0.5f);
     }
@@ -211,6 +236,9 @@ internal sealed class Ball
                 0.12f + 0.1f * (float)rnd.NextDouble(), Fx.C(1f, 1f, 0.85f), Fx.C(1f, 0.5f, 0.1f, 0f), Fx.Spark, 6f);
         }
         bool fireShot = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value * 1.35f;
+        LastHitTime = Time.unscaledTime;
+        Sfx.At(fireShot ? "kickhard" : "kick", at, Math.Clamp(0.35f + speed / 30f, 0.35f, 1f), Sfx.Vary());
+        if (fireShot) Sfx.At("flame", at, 0.8f);
         if (speed > 12f) Effects.Shockwave(at, Vel, speed, fireShot);
         if (fireShot)
         {
@@ -258,6 +286,11 @@ internal sealed class Ball
         if (!float.IsNaN(GroundY) && !Frozen && prevVy < -4.5f && vy > -1f && p.Y - GroundY < Radius + 0.4f)
             Effects.Impact(new NV3(p.X, GroundY, p.Z), -prevVy, Radius);
         prevVy = Frozen ? 0f : vy;
+        // bumps: a sudden change of velocity that wasn't a kick: the boards, the grass, a post (a ping)
+        var vel = Vel;
+        float dv = (vel - lastVel).Length();
+        if (!Frozen && !float.IsNaN(GroundY) && dv > 4f && now - LastHitTime > 0.15f && Time.unscaledTime > quietUntil) Bump(p, dv);
+        lastVel = Frozen ? NV3.Zero : vel;
         fire.Step(dt, new NV3(0, 2.5f, 0), 1.5f, cam);
         sparks.Step(dt, new NV3(0, -6f, 0), 0.8f, cam);
         smoke.Step(dt, new NV3(0, 0.8f, 0), 0.6f, cam);

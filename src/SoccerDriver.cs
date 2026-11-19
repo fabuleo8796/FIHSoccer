@@ -97,5 +97,6 @@ public class SoccerDriver : MonoBehaviour
         me.rb.linearVelocity = Fx.V(v);
         Ball.Burst(Fx.N(me.transform.position) - new NV3(0, 0.6f, 0), Fx.C(0.85f, 0.95f, 1f), 18, 3.5f);
         Effects.DoubleJump(Fx.N(me.transform.position) - new NV3(0, 0.7f, 0));
+        Sfx.Play("whoosh", 0.55f, Sfx.Vary());
     }
 }
