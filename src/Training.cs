@@ -22,6 +22,7 @@ internal static class Training
     static float stepAt, doneAt = -1f, nextToss, placedAt;
     static bool waiting;  // the pitch is set up, waiting for the match to go live
     static bool finished, paused;
+    static float finishAt;
     static GameObject root;
     static RectTransform card, endRow;
     static CanvasGroup group;
@@ -160,6 +161,7 @@ internal static class Training
             Effects.Goal(Match.MyTeam, Match.Center, 1f);
         }
         catch { }
+        finishAt = Time.unscaledTime;
         Plugin.Logger.LogInfo("training finished");
         Show();
     }
@@ -215,16 +217,15 @@ internal static class Training
             return;
         }
         group.alpha = Hud.Visible ? 1f : 0f;
-        if (endRow.gameObject.activeSelf != finished) endRow.gameObject.SetActive(finished);
+        if (endRow.gameObject.activeSelf) endRow.gameObject.SetActive(false);
         if (finished)
         {
-            // the buttons need the mouse: freed (and the game's controls paused) as at full time
-            if (Hud.Visible && !Menu.IsOpen)
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-                if (!paused) { paused = true; GameControls.Pause(); }
-            }
+            // you keep control (nothing is paused): a match against the CPU starts after a short countdown, unless
+            // the soccer menu (Insert) is open, where you can train again or leave instead
+            int left = (int)MathF.Ceiling(8f - (now - finishAt));
+            if (Menu.IsOpen) finishAt += Time.unscaledDeltaTime;
+            else if (left <= 0) { Stop(); Match.Restart(); return; }
+            text.text = $"You know the basics. A match against the CPU starts in {Math.Max(0, left)}...";
             return;
         }
         var kb = Keyboard.current;
@@ -250,7 +251,7 @@ internal static class Training
             Show();
         }
         if (doneAt > 0f && now - doneAt > 2.2f) { step++; Begin(); }
-        if (check != null) check.color = Fx.C(0.24f, 1f, 0.48f, doneAt > 0f ? 1f : 0.15f);
+        if (check != null) check.color = Fx.C(0.24f, 1f, 0.48f, doneAt > 0f ? 1f : 0f);
     }
 
     static void Show()
@@ -260,10 +261,10 @@ internal static class Training
         {
             head.text = "TRAINING";
             title.text = "TRAINING COMPLETE!";
-            text.text = "You know the basics. Go again, play a match against the CPU, or leave the pitch.";
-            hint.text = "";
+            text.text = "You know the basics. A match against the CPU starts in 8...";
+            hint.text = Ui.KeyName(Plugin.MenuKey.Value) + ": train again or leave";
             check.color = Fx.C(0.24f, 1f, 0.48f, 1f);
-            card.sizeDelta = new Vector2(860f, 214f);
+            card.sizeDelta = new Vector2(860f, 136f);
             return;
         }
         var d = drills[step];
@@ -300,7 +301,7 @@ internal static class Training
         text.enableWordWrapping = true;
         hint = Ui.Label(card, "", Ui.medium, 13f, Ui.Dim, 0f, 14f, 832f, 22f, TextAlignmentOptions.MidlineRight);
         var c = Ui.At(card, "Check", 790f, 44f, 40f, 40f);
-        check = Ui.Fill(c, Ui.circle, Fx.C(0.24f, 1f, 0.48f, 0.15f));
+        check = Ui.Fill(c, Ui.circle, Fx.C(0.24f, 1f, 0.48f, 0f));
         // the end: AGAIN, PLAY A MATCH, LEAVE
         endRow = Ui.At(card, "End", 28f, 140f, 804f, 54f);
         Button("AGAIN", 0f, 252f, Ui.Glass, Color.white, () => { Unpause(); Restart(); });

@@ -30,6 +30,7 @@ internal static class GameSkins
     static AssetBundleRequest req;
     static float startAt = -1f, giveUpAt;
     static bool done;
+    static int tries;
     static List<Piece> muddy;
     internal static bool Failed;
 
@@ -39,7 +40,14 @@ internal static class GameSkins
         get
         {
             if (muddy == null) return null;
-            foreach (var p in muddy) if (p.Mesh == null) { muddy = null; done = false; Failed = false; found.Clear(); return null; } // the bundle went away
+            foreach (var p in muddy)
+                if (p.Mesh == null)
+                {
+                    // the game let go of the skins bundle (a scene change): look again, with a fresh time limit
+                    muddy = null; done = false; Failed = false; found.Clear(); startAt = -1f; req = null;
+                    Plugin.Logger.LogInfo("CPU players: Muddy's look went away with a scene change, looking again");
+                    return null;
+                }
             return muddy;
         }
     }
@@ -51,6 +59,7 @@ internal static class GameSkins
     {
         if (done || Failed || !Wanted) return;
         float now = Time.unscaledTime;
+        if (now < retryAt) return;
         try
         {
             if (startAt < 0f)
@@ -87,9 +96,13 @@ internal static class GameSkins
         catch (Exception e) { req = null; index++; if (index > 200) Give(e.Message); }
     }
 
+    static float retryAt;
+
     static void Give(string why)
     {
         if (found.ContainsKey(wanted[0])) { Build(); return; }
+        // not now: try again in a while (the world may load the skins later), up to a few times
+        if (++tries < 4) { startAt = -1f; retryAt = Time.unscaledTime + 20f; Plugin.Logger.LogInfo($"CPU players: Muddy's look not found yet ({why}), trying again soon"); return; }
         Failed = true;
         Plugin.Logger.LogWarning("CPU players: Muddy's look not found (" + why + "): they stay phones");
     }
@@ -102,6 +115,7 @@ internal static class GameSkins
             if (found.TryGetValue(name, out var prefab) && prefab != null) Extract(prefab, list);
         if (list.Count == 0) { Failed = true; Plugin.Logger.LogWarning("CPU players: Muddy's prefab has no meshes"); return; }
         muddy = list;
+        tries = 0;
         Plugin.Logger.LogInfo($"CPU players: Muddy's look borrowed from the game ({list.Count} pieces from {found.Count} skins)");
     }
 

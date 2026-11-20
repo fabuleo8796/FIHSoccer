@@ -353,30 +353,49 @@ internal static class Synth
         });
     }
 
-    /// The stadium's roar for a goal: a wall of noise bands and excited "aah" voices, swelling and dying away.
+    /// The stadium's roar for a goal: thousands of voices as many bands of noise, each swelling on its own, a surge,
+    /// applause (lots of tiny claps) and a few whistles, dying away. No tones (the old "aah" voices sounded fake).
     static float[] Roar()
     {
-        var bands = new Noise[8];
-        var mods = new float[8];
-        for (int i = 0; i < 8; i++) { bands[i] = new Noise(450f + i * 380f, 180f + i * 260f); mods[i] = 2.1f + i * 1.1f; }
-        const int voices = 18;
-        var f0 = new float[voices];
-        var ph = new float[voices];
-        for (int v = 0; v < voices; v++) f0[v] = 220f + (float)rnd.NextDouble() * 260f;
-        float lp = 0f;
-        return Make(4.6f, t =>
+        const int nb = 10;
+        var bands = new Noise[nb];
+        var rate = new float[nb];
+        var phase = new float[nb];
+        for (int i = 0; i < nb; i++)
+        {
+            float f = 320f * MathF.Pow(1.33f, i);
+            bands[i] = new Noise(f * 1.5f, f * 0.7f);
+            rate[i] = 0.4f + (float)rnd.NextDouble() * 1.6f;
+            phase[i] = (float)rnd.NextDouble() * 6.28f;
+        }
+        var clapTone = new Noise(5000f, 900f);
+        float clap = 0f;
+        var whistles = new (float at, float f)[4];
+        for (int w = 0; w < whistles.Length; w++) whistles[w] = (0.4f + (float)rnd.NextDouble() * 2.4f, 2200f + (float)rnd.NextDouble() * 1300f);
+        float wp = 0f;
+        return Make(4.8f, t =>
         {
             float s = 0f;
-            for (int i = 0; i < 8; i++) s += bands[i].Next() * (0.6f + 0.4f * MathF.Sin(2f * MathF.PI * mods[i] * t + i * 1.7f));
-            float vv = 0f;
-            for (int v = 0; v < voices; v++)
+            for (int i = 0; i < nb; i++)
             {
-                ph[v] += 2f * MathF.PI * f0[v] * (1f + 0.05f * MathF.Sin(t * 1.3f + v)) / Rate;
-                vv += MathF.Sin(ph[v]) + 0.5f * MathF.Sin(2f * ph[v]) + 0.3f * MathF.Sin(3f * ph[v]);
+                float tilt = 1f / (1f + i * 0.18f); // more body than hiss
+                s += bands[i].Next() * tilt * (0.65f + 0.35f * MathF.Sin(2f * MathF.PI * rate[i] * t + phase[i]));
             }
-            lp += (vv / voices - lp) * 0.5f;
-            float env = MathF.Min(1f, t / 0.15f) * MathF.Exp(-MathF.Max(0f, t - 2.4f) * 1.3f);
-            return (s * 0.8f + lp * 1.6f) * env;
+            float env = MathF.Min(1f, t / 0.12f) * (1f + 0.25f * MathF.Exp(-MathF.Pow((t - 0.7f) / 0.35f, 2f))) * MathF.Exp(-MathF.Max(0f, t - 2.6f) * 1.2f);
+            // applause: tiny claps at random
+            if (t > 0.3f && rnd.NextDouble() < 0.0022 * MathF.Exp(-MathF.Max(0f, t - 3f))) clap = 1f;
+            clap *= 0.93f;
+            float c = clapTone.Next() * clap * 1.6f;
+            // a few whistles
+            float wsum = 0f;
+            foreach (var (at, f) in whistles)
+            {
+                float dt = t - at;
+                if (dt < 0f || dt > 0.35f) continue;
+                wp += 2f * MathF.PI * (f + 60f * MathF.Sin(2f * MathF.PI * 30f * t)) / Rate;
+                wsum += MathF.Sin(wp) * MathF.Sin(dt / 0.35f * MathF.PI) * 0.12f;
+            }
+            return (s * 0.55f + c) * env + wsum * env;
         });
     }
 

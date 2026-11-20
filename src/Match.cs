@@ -429,8 +429,8 @@ internal static class Match
         SetPhase(Phase.Goal, 3f);
         Ball.Burst(Ball.Pos, team == 0 ? Arena.Red : Arena.Blue, 120, 14f);
         Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
-        Sfx.Play("horn", 0.9f);
-        Sfx.Play("cheer", 0.8f);
+        Sfx.Play("horn", 0.55f);
+        if (Arena?.Crowd == null) Sfx.Play("cheer", 0.8f); // with the stadium, its crowd roars instead
         Arena?.Crowd?.Goal(team);
         Training.OnGoal(team);
         if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me) Stats.Add(ref Stats.Goals);
