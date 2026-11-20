@@ -18,11 +18,11 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.5.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.6.0";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra;
     internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower, PurplePower;
     internal static ConfigEntry<int> TeamSize, CpuLevel;
     internal static ConfigEntry<string> SoccerWorld, BotLook;
@@ -45,6 +45,8 @@ public class Plugin : BasePlugin
         CpuLevel = Config.Bind("Bots", "Level", 1, "How good the CPU players are: 0 Easy, 1 Normal, 2 Hard, 3 Pro.");
         DoubleJumpPower = Config.Bind("Soccer", "DoubleJumpPower", 1f, "Strength of the double jump, compared with your normal jump (1 = the same).");
         Stadium = Config.Bind("Soccer", "Stadium", true, "The stadium and its crowd around the pitch (off: just the floating pitch).");
+        ClothNets = Config.Bind("Graphics", "ClothNets", true, "The goal nets are real cloth: they bulge and swing when the ball hits them (off: a simple ripple). Only your game; takes effect on the next pitch.");
+        Ultra = Config.Bind("Graphics", "UltraRealistic", true, "Ultra realistic look at the pitch and on the soccer home screen: shiny materials and reflections, bumpy grass, bloom, richer colour, floodlight glow, crowd shadows. Only your game. Off if your FPS drops.");
         CrowdSounds = Config.Bind("Soccer", "CrowdSounds", true, "The crowd's murmur, its oohs on fire shots and its roar on goals.");
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
         AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");

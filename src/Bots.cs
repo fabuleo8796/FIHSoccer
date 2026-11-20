@@ -43,6 +43,14 @@ internal static class Bots
 
     internal static int Level => Math.Clamp(Plugin.CpuLevel.Value, 0, 3);
 
+    internal static int MaterialCount => Calm != null ? 2 : 0;
+
+    internal static IEnumerable<Material> Materials()
+    {
+        if (Calm != null) yield return Calm;
+        if (Cheer != null) yield return Cheer;
+    }
+
     static float flippyHeight = -1f;
 
     /// How tall your Flippy is (its body's collider), so the CPU players match it; 1.4 m if it can't be measured.

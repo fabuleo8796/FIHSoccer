@@ -107,6 +107,22 @@ internal static class Models
         return m;
     }
 
+    internal static int MaterialCount => materials.Count;
+
+    internal static IEnumerable<(string name, Material mat)> AllMaterials()
+    {
+        foreach (var kv in materials) yield return (kv.Key, kv.Value);
+    }
+
+    /// The first loaded part using this material (its texture, for the normal maps), or null.
+    internal static Part PartWithMaterial(string material)
+    {
+        foreach (var list in loaded.Values)
+            foreach (var p in list)
+                if (p.Material == material && p.Image != null) return p;
+        return null;
+    }
+
     /// A material made for a part of a spawned model (the LED screens get scrolled), or null.
     internal static Material Find(string material)
     {

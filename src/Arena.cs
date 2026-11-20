@@ -23,6 +23,8 @@ internal sealed class Arena
     internal Ball BallRef; // this pitch's ball (the match's or the home screen's), for the crowd
     readonly GameObject root;
     readonly Net[] nets = new Net[2]; // 0 red (-X), 1 blue (+X)
+    readonly ClothNet[] cloths = new ClothNet[2]; // the same, as real cloth (Graphics / ClothNets)
+    readonly bool cloth = Plugin.ClothNets.Value;
 
     public Arena(NV3 center)
     {
@@ -62,7 +64,11 @@ internal sealed class Arena
             g.transform.SetParent(root.transform, false);
             if (team == 0) g.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); // the model is the +X goal
             foreach (var (part, filter) in FIHSoccer.Models.Spawn("goal", g.transform, color, p => p.Material == "Net"))
-                if (part.Material == "Net") nets[team] = new Net(part, filter.sharedMesh);
+                if (part.Material == "Net")
+                {
+                    if (cloth) cloths[team] = new ClothNet(part, filter.sharedMesh);
+                    else nets[team] = new Net(part, filter.sharedMesh);
+                }
         }
     }
 
@@ -97,13 +103,14 @@ internal sealed class Arena
         foreach (float side in new[] { -1f, 1f })
         {
             float x = side * L / 2f, back = x + side * GoalD;
+            float give = cloth ? ClothNet.Give : 0f; // cloth nets bulge: their hard stop sits a little behind them
             foreach (float z in new[] { -GoalW / 2f, GoalW / 2f })
                 Capsule("Post", new NV3(x, GoalH / 2f, z), r, GoalH, 1);
             Capsule("Crossbar", new NV3(x, GoalH, 0), r, GoalW + r * 2f, 2);
-            Box("Net", new NV3(back, GoalH / 2f, 0), new NV3(0.14f, GoalH + 0.1f, GoalW + 0.1f), 0);
-            Box("Net", new NV3((x + back) / 2f, GoalH, 0), new NV3(GoalD + 0.1f, 0.14f, GoalW + 0.1f), 0);
-            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, -GoalW / 2f), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
-            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, GoalW / 2f), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
+            Box("Net", new NV3(back + side * give, GoalH / 2f, 0), new NV3(0.14f, GoalH + 0.1f, GoalW + 0.1f + 2f * give), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH + give, 0), new NV3(GoalD + 0.1f, 0.14f, GoalW + 0.1f + 2f * give), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, -GoalW / 2f - give), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
+            Box("Net", new NV3((x + back) / 2f, GoalH / 2f, GoalW / 2f + give), new NV3(GoalD + 0.1f, GoalH + 0.1f, 0.14f), 0);
         }
     }
 
@@ -140,6 +147,28 @@ internal sealed class Arena
     internal void NetTouch(Ball ball, float now)
     {
         if (ball == null || ball.Frozen) return;
+        if (cloth)
+        {
+            // both cloth nets, each in its own frame (the red goal is the model turned round)
+            var bp = ball.Pos - Center;
+            var bv = ball.Vel;
+            for (int g = 0; g < 2; g++)
+            {
+                var c = cloths[g];
+                if (c == null) continue;
+                float f = g == 1 ? 1f : -1f;
+                var lb = new NV3(bp.X * f, bp.Y, bp.Z * f);
+                var gv = new NV3(bv.X * f, bv.Y, bv.Z * f);
+                var nv = c.Step(lb, ball.Radius, gv, Time.fixedDeltaTime, out bool touched);
+                if (nv != gv) ball.SetVel(new NV3(nv.X * f, nv.Y, nv.Z * f));
+                if (touched && now - lastTouch[g] > 0.3f)
+                {
+                    lastTouch[g] = now;
+                    Sfx.At("net", ball.Pos, Math.Clamp(gv.Length() / 20f, 0.3f, 1f), Sfx.Vary());
+                }
+            }
+            return;
+        }
         var p = ball.Pos - Center;
         var v = ball.Vel;
         float r = ball.Radius;

@@ -124,6 +124,10 @@ internal static class Menu
         SwitchRow("Double jump on the pitch", Plugin.DoubleJump, x, y, w); y += 40f;
         SwitchRow("Fire on fast balls", Plugin.Fire, x, y, w); y += 50f;
 
+        Ui.Section(panel, "GRAPHICS (ONLY YOUR GAME)", x, y, w); y += 28f;
+        SwitchRow("Cloth nets (next pitch)", Plugin.ClothNets, x, y, w); y += 40f;
+        SwitchRow("Ultra realistic", Plugin.Ultra, x, y, w); y += 50f;
+
         Ui.Section(panel, "PLAYERS", x, y, w); y += 28f;
         int n = 0;
         foreach (var (name, team, joined, _) in Match.Players())

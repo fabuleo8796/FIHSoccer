@@ -239,6 +239,8 @@ internal sealed class Ball
         SetState(at, v * 0.6f, Spin * 0.5f);
     }
 
+    internal void SetVel(NV3 v) => rb.linearVelocity = Fx.V(v);
+
     internal void Freeze(bool on)
     {
         Frozen = on;

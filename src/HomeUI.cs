@@ -330,34 +330,36 @@ internal static class HomeUI
     static void BuildPanel()
     {
         panel = Ui.Node(uiRoot, "Soccer settings");
-        Ui.Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(120f, 0f), new Vector2(640f, 960f));
+        Ui.Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(120f, 0f), new Vector2(640f, 940f));
         Ui.Fill(panel, Ui.rounded, Fx.C(0.03f, 0.055f, 0.1f, 0.94f), true);
         panelGroup = panel.gameObject.AddComponent<CanvasGroup>();
         var h = Ui.Label(panel, "<color=#3DFF7A>SOCCER</color> SETTINGS", Ui.semiBold, 34f, Color.white, 40f, 28f, 480f, 50f);
         h.richText = true;
         Ui.Label(panel, "ESC closes", Ui.medium, 16f, Ui.Dim, 0f, 34f, 600f, 40f, TextAlignmentOptions.MidlineRight);
 
-        Ui.Section(panel, "MATCH LENGTH", 40f, 116f, 560f);
-        var len = new Ui.Segmented(panel, 40f, 146f, 560f, 52f, new[] { "3 min", "5 min", "10 min" }, i => Match.SetMinutes(i == 0 ? 3 : i == 1 ? 5 : 10), 19f);
+        Ui.Section(panel, "MATCH LENGTH", 40f, 108f, 560f);
+        var len = new Ui.Segmented(panel, 40f, 136f, 560f, 48f, new[] { "3 min", "5 min", "10 min" }, i => Match.SetMinutes(i == 0 ? 3 : i == 1 ? 5 : 10), 19f);
         len.Select(Match.Minutes <= 3 ? 0 : Match.Minutes <= 5 ? 1 : 2);
-        Ui.Section(panel, "BALL", 40f, 224f, 560f);
-        var ball = new Ui.Segmented(panel, 40f, 254f, 560f, 52f, Match.BallSizeNames, Match.SetBallSize, 19f);
+        Ui.Section(panel, "BALL", 40f, 200f, 560f);
+        var ball = new Ui.Segmented(panel, 40f, 228f, 560f, 48f, Match.BallSizeNames, Match.SetBallSize, 19f);
         ball.Select(Match.BallSizeIndex);
 
-        Ui.Section(panel, "CPU PLAYERS", 40f, 332f, 560f);
-        var size = new Ui.Segmented(panel, 40f, 362f, 560f, 52f, Bots.Sizes, i => { Plugin.TeamSize.Value = i; Match.Touch(); }, 19f);
+        Ui.Section(panel, "CPU PLAYERS", 40f, 292f, 560f);
+        var size = new Ui.Segmented(panel, 40f, 320f, 560f, 48f, Bots.Sizes, i => { Plugin.TeamSize.Value = i; Match.Touch(); }, 19f);
         size.Select(Math.Clamp(Plugin.TeamSize.Value, 0, 3));
-        var lvl = new Ui.Segmented(panel, 40f, 424f, 560f, 52f, Bots.Levels, i => { Plugin.CpuLevel.Value = i; Match.Touch(); }, 19f);
+        var lvl = new Ui.Segmented(panel, 40f, 376f, 560f, 48f, Bots.Levels, i => { Plugin.CpuLevel.Value = i; Match.Touch(); }, 19f);
         lvl.Select(Bots.Level);
 
-        Ui.Section(panel, "GAMEPLAY", 40f, 512f, 560f);
-        Switch("Double jump on the pitch", null, Plugin.DoubleJump, 544f);
-        Switch("Fire on fast balls", null, Plugin.Fire, 596f);
+        Ui.Section(panel, "GAMEPLAY & GRAPHICS", 40f, 444f, 560f);
+        Switch("Double jump on the pitch", null, Plugin.DoubleJump, 474f);
+        Switch("Fire on fast balls", null, Plugin.Fire, 520f);
+        Switch("Cloth nets", null, Plugin.ClothNets, 566f);
+        Switch("Ultra realistic graphics", null, Plugin.Ultra, 612f);
         Ui.Section(panel, "HOME SCREEN", 40f, 672f, 560f);
-        Switch("Start a match when I play", "Off: you land in the world, " + Ui.KeyName(Plugin.MenuKey.Value) + " starts one", Plugin.AutoMatch, 704f);
-        Switch("Soccer home screen", "Off: the classic Flipping is Hard menu", Plugin.SoccerHome, 776f);
+        Switch("Start a match when I play", "Off: you land in the world, " + Ui.KeyName(Plugin.MenuKey.Value) + " starts one", Plugin.AutoMatch, 702f);
+        Switch("Soccer home screen", "Off: the classic Flipping is Hard menu", Plugin.SoccerHome, 770f);
 
-        var done = Ui.At(panel, "Done", 40f, 856f, 560f, 62f);
+        var done = Ui.At(panel, "Done", 40f, 846f, 560f, 62f);
         var doneBack = Ui.Fill(done, Ui.rounded, Ui.Accent, true);
         Ui.Label(done, "DONE", Ui.semiBold, 24f, Ui.AccentText, 0f, 0f, 560f, 62f, TextAlignmentOptions.Center).characterSpacing = 3f;
         Ui.Click(done.gameObject, doneBack, ClosePanel);

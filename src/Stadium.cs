@@ -259,6 +259,32 @@ internal sealed class Crowd
         if (root != null) Object.Destroy(root);
     }
 
+    static bool shadows;
+
+    internal static int MaterialCount => all.Count * 2;
+
+    internal static IEnumerable<Material> Materials()
+    {
+        foreach (var c in all) { yield return c.calm; yield return c.cheer; }
+    }
+
+    /// Ultra realistic: the fans cast shadows (off otherwise: thousands of them).
+    internal static void Shadows(bool on)
+    {
+        if (on == shadows) { foreach (var c in all) if (c.shadowsOn != on) c.SetShadows(on); return; }
+        shadows = on;
+        foreach (var c in all) c.SetShadows(on);
+    }
+
+    bool shadowsOn;
+
+    void SetShadows(bool on)
+    {
+        shadowsOn = on;
+        var mode = on ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        foreach (var g in groups) { g.Fans.shadowCastingMode = mode; g.ArmsR.shadowCastingMode = mode; }
+    }
+
     /// Their team scored (0 red, 1 blue): that half of the stadium jumps and waves.
     internal void Goal(int team, float _ = 0f)
     {
