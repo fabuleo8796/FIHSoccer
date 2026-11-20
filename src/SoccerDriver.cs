@@ -63,6 +63,8 @@ public class SoccerDriver : MonoBehaviour
         Match.Tick(cam);
         Friends.Tick();
         Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);
+        try { StadiumSky.Tick(Time.unscaledTime); }
+        catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("stadium daylight: " + e); } }
         try { UltraLook.Tick(Time.unscaledTime); }
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("ultra realistic: " + e); } }
         try { Crowd.Frame(); }

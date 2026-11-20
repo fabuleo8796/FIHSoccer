@@ -138,7 +138,7 @@ internal static class Match
         var half = Plugin.Stadium.Value ? new NV3(62f, 46f, 54f) : new NV3(48f, 32f, 38f); // the stadium, its rock and floodlights
         float[] dists = { 350f, 600f, 900f, 1300f, 1800f, 2600f, 3500f, 5000f };
         // the game's invisible zones (area names like "Storm Drain", player triggers, ambient sound): never inside one
-        const int zones = (1 << 9) | (1 << 12) | (1 << 13);
+        const int zones = (1 << 9) | (1 << 11) | (1 << 12) | (1 << 13); // 11: the areas' colour volumes
         var zoneHalf = half + new NV3(30f, 30f, 30f);
         int inZone = 0;
         foreach (float d in dists)

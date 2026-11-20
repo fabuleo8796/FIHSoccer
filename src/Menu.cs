@@ -128,6 +128,7 @@ internal static class Menu
         Ui.Section(panel, "GRAPHICS (ONLY YOUR GAME)", RX, ry, RW); ry += 28f;
         SwitchRow("Cloth nets (next pitch)", Plugin.ClothNets, RX, ry, RW); ry += 40f;
         SwitchRow("Ultra realistic", Plugin.Ultra, RX, ry, RW); ry += 40f;
+        SwitchRow("Stadium daylight", Plugin.StadiumDaylight, RX, ry, RW); ry += 40f;
 
         // the column divider
         var line = Ui.At(panel, "Divider", RX - 18f, y, 1f, Mathf.Max(ly, ry) - y);

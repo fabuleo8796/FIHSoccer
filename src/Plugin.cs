@@ -18,11 +18,11 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.3";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.4";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra, StadiumDaylight;
     internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower, PurplePower;
     internal static ConfigEntry<int> TeamSize, CpuLevel;
     internal static ConfigEntry<string> SoccerWorld, BotLook;
@@ -53,6 +53,7 @@ public class Plugin : BasePlugin
         DoubleJumpPower = Config.Bind("Soccer", "DoubleJumpPower", 1f, "Strength of the double jump, compared with your normal jump (1 = the same).");
         Stadium = Config.Bind("Soccer", "Stadium", true, "The stadium and its crowd around the pitch (off: just the floating pitch).");
         ClothNets = Config.Bind("Graphics", "ClothNets", true, "The goal nets are real cloth: they bulge and swing when the ball hits them (off: a simple ripple). Only your game; takes effect on the next pitch.");
+        StadiumDaylight = Config.Bind("Graphics", "StadiumDaylight", true, "Near the pitch: a clear midday look (white sun, blue sky, neutral colours) instead of the colours of the game area you came from (a late area tinted the whole stadium red). Only your game.");
         Ultra = Config.Bind("Graphics", "UltraRealistic", true, "Ultra realistic look at the pitch and on the soccer home screen: shiny materials and reflections, bumpy grass, bloom, richer colour, floodlight glow, crowd shadows. Only your game. Off if your FPS drops.");
         CrowdSounds = Config.Bind("Soccer", "CrowdSounds", true, "The crowd's murmur, its oohs on fire shots and its roar on goals.");
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
