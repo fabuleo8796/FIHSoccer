@@ -167,6 +167,8 @@ internal static class Synth
         W("crowd", CrowdLoop());
         W("ooh", Ooh());
         W("roar", Roar());
+        W("reset", Chime());
+        W("ding", Beep(1760f, 0.5f));
     }
 
     static float N() => (float)rnd.NextDouble() * 2f - 1f;
@@ -377,6 +379,21 @@ internal static class Synth
             return (s * 0.8f + lp * 1.6f) * env;
         });
     }
+
+    /// A flip reset: a quick bright rising chime (three notes).
+    static float[] Chime() => Make(0.45f, t =>
+    {
+        float s = 0f;
+        float[] notes = { 1046.5f, 1318.5f, 1568f };
+        for (int i = 0; i < 3; i++)
+        {
+            float t0 = i * 0.06f;
+            if (t < t0) continue;
+            float tt = t - t0;
+            s += (MathF.Sin(2f * MathF.PI * notes[i] * tt) + 0.3f * MathF.Sin(4f * MathF.PI * notes[i] * tt)) * MathF.Exp(-tt * 9f) * MathF.Min(1f, tt / 0.004f);
+        }
+        return s;
+    });
 
     static float[] Whoosh(float seconds)
     {

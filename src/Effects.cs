@@ -82,11 +82,12 @@ internal static class Effects
     }
 
     /// A hard hit: a ring of air across the ball's new direction (orange on a fire shot).
-    internal static void Shockwave(NV3 at, NV3 dir, float speed, bool fire)
+    internal static void Shockwave(NV3 at, NV3 dir, float speed, int kind)
     {
         Ensure();
         if (dir.LengthSquared() < 1e-4f) return;
-        var c = fire ? Fx.C(1f, 0.7f, 0.3f, 0.75f) : Fx.C(1f, 1f, 1f, 0.55f);
+        var hot = Ball.Colors(kind).hot;
+        var c = kind > 0 ? Fx.C(hot.r, hot.g, hot.b, 0.75f) : Fx.C(1f, 1f, 1f, 0.55f);
         rings.Spawn(at, NV3.Normalize(dir) * 3f, 0.35f, 1.4f + speed * 0.03f, c, Fx.C(c.r, c.g, c.b, 0f), Fx.Ring, 0f, Particles.Expand, dir);
     }
 
@@ -170,8 +171,11 @@ internal sealed class Trail
         if (go != null) Object.Destroy(go);
     }
 
-    public void Update(NV3 ball, float radius, float speed, bool fire, float now, Camera cam)
+    /// kind: a special shot (blue, purple) draws the airy half of the strip in its colour; fire draws the fire half.
+    public void Update(NV3 ball, float radius, float speed, bool fire, float now, Camera cam, int kind = 0)
     {
+        bool tinted = kind == Ball.Blue || kind == Ball.Purple;
+        var tint = tinted ? Ball.Colors(kind).hot : Color.white;
         bool emit = speed > 10f;
         if (emit && (count == 0 || now - times[0] > 0.012f))
         {
@@ -190,8 +194,9 @@ internal sealed class Trail
         }
         if (!go.activeSelf) go.SetActive(true);
         var camPos = Fx.N(cam.transform.position);
-        float intensity = fire ? 1f : Mathf.Clamp01((speed - 10f) / 12f) * 0.55f;
-        float v0 = fire ? 0.5f : 0f, v1 = fire ? 1f : 0.5f;
+        float intensity = fire || tinted ? 1f : Mathf.Clamp01((speed - 10f) / 12f) * 0.55f;
+        float v0 = fire && !tinted ? 0.5f : 0f, v1 = fire && !tinted ? 1f : 0.5f;
+        byte tr = (byte)(tint.r * 255f), tg = (byte)(tint.g * 255f), tb = (byte)(tint.b * 255f);
         float dist = 0f;
         for (int i = 0; i < N; i++)
         {
@@ -216,7 +221,7 @@ internal sealed class Trail
             uv[k] = new Vector2 { x = u, y = v0 };
             uv[k + 1] = new Vector2 { x = u, y = v1 };
             float a = MathF.Pow(1f - along, 1.5f) * (1f - (now - times[i]) / maxAge) * intensity;
-            var c = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a) * 255f));
+            var c = new Color32(tr, tg, tb, (byte)(Mathf.Clamp01(a) * 255f));
             col[k] = c;
             col[k + 1] = c;
         }

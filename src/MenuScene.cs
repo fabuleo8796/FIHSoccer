@@ -51,6 +51,7 @@ internal static class MenuScene
             try { Models.Spawn("menu", root.transform); }
             catch (Exception e) { Plugin.Logger.LogWarning("home sky: " + e.Message); }
             ball = new Ball(arena.BallStart, 0.75f) { GroundY = Center.Y, ArenaCenter = Center };
+            arena.BallRef = ball;
             MakeBots();
             MakeCamera();
             MakeSun();

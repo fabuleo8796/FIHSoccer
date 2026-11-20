@@ -96,37 +96,41 @@ internal static class Stadium
 }
 
 /// The crowd: a fan on most seats (blender/stadium.py's phone with a screen face, fan.glb), the empty seats showing
-/// their chair. Fans are merged into one mesh per sector of the ring and tier (48), with their arms down and their
-/// arms up as two more meshes. A sector bobs and swaps arms and faces (one texture offset swaps every face) to cheer
-/// its team's goals, gets up with an "ooh" at fire shots, claps through the kickoff countdown, and a Mexican wave goes
-/// round the bowl now and then. The murmur of the crowd swells with it.
+/// their chair. Fans are merged into small groups (3 per sector of the ring and tier: 144), each with its own timing,
+/// and four arm poses as meshes (down, up, waving with one arm, clapping); the cheering face is one texture offset.
+/// Moods, strongest first: a goal (that half jumps and waves, the other half sits), the full-time winners, an "ooh"
+/// at special shots (everyone up), the Mexican wave, an attack near a goal (that team's fans get up and wave), the
+/// kickoff (clapping), and the rest of the time a murmuring crowd where little pockets get hyped and wave. The murmur
+/// swells with it.
 internal sealed class Crowd
 {
     static readonly List<Crowd> all = new();
     static float wantVolume;
+    const int Down = 0, Up = 1, Wave = 2, Clap = 3;
 
     readonly GameObject root;
     readonly NV3 center;
     readonly List<Mesh> meshes = new();
-    readonly List<Chunk> chunks = new();
+    readonly List<Group> groups = new();
     readonly Material calm, cheer;
     readonly System.Random rnd = new(11);
     float goalAt = -99f, oohAt = -99f, waveAt = -99f, nextWave;
     int goalTeam = -1;
 
-    sealed class Chunk
+    sealed class Group
     {
         public Transform T;
         public MeshRenderer Fans, ArmsR;
         public MeshFilter Arms;
-        public Mesh Down, Up;
+        public Mesh[] Poses;
         public int Sector, Side; // Side: 0 the red half, 1 the blue half, -1 the middle (cheers for both)
-        public float Phase;
-        public bool ArmsUp, Happy;
+        public float Phase, HypeAt = -99f, HypeLen, NextHype;
+        public int Pose = -1;
+        public bool Happy;
     }
 
     /// Merged copies of the fan's parts: turned to face the pitch, scaled, their colour row picked by shifting UVs.
-    sealed class Batch
+    internal sealed class Batch
     {
         readonly List<NV3> v = new(), n = new();
         readonly List<NV2> uv = new();
@@ -155,24 +159,29 @@ internal sealed class Crowd
         internal Mesh Build(string name) => Fx.MeshFrom(name, v, n, uv, t);
     }
 
+    static readonly string[] poseNodes = { "ArmsDown", "ArmsUp", "ArmsWave", "ArmsClap" };
+
     public Crowd(Transform parent, NV3 center)
     {
         this.center = center;
         root = new GameObject("FIHSoccer Crowd");
         root.transform.SetParent(parent, false);
         var parts = Models.Get("fan");
-        Part P(string node) => parts.Find(p => p.Node == node) ?? throw new Exception("fan.glb has no " + node);
-        Part body = P("Body"), screen = P("Screen"), down = P("ArmsDown"), up = P("ArmsUp"), chair = P("Chair");
+        Part P(string node) => parts.Find(p => p.Node == node);
+        Part body = P("Body"), screen = P("Screen"), chair = P("Chair");
+        if (body == null || screen == null || chair == null) throw new Exception("fan.glb is missing parts");
+        var arms = new Part[4];
+        for (int i = 0; i < 4; i++) arms[i] = P(poseNodes[i]) ?? P("ArmsDown");
         calm = Models.MaterialOf(body, null);
         cheer = new Material(calm) { hideFlags = HideFlags.HideAndDontSave };
         var half = new Vector2 { x = 0.5f, y = 0f };
         cheer.mainTextureOffset = half;
         if (cheer.HasProperty("_BaseMap")) cheer.SetTextureOffset("_BaseMap", half);
 
-        int n = 2 * Stadium.Sectors;
+        const int per = 3;
+        int n = 2 * Stadium.Sectors * per;
         var fans = new Batch[n];
-        var downs = new Batch[n];
-        var ups = new Batch[n];
+        var poses = new Batch[n, 4];
         var chairs = new[] { new Batch(), new Batch() };
         var sumX = new float[n];
         var count = new int[n];
@@ -187,7 +196,7 @@ internal sealed class Crowd
                 chairs[s.Tier].Add(chair, s.Pos, s.In, 1f, 0.125f * (x < -6f ? 0 : x > 6f ? 2 : 4));
                 continue;
             }
-            int c = s.Tier * Stadium.Sectors + s.Sector;
+            int c = (s.Tier * Stadium.Sectors + s.Sector) * per + r.Next(per);
             int team = x < -6f ? 0 : x > 6f ? 2 : (r.Next(2) == 0 ? 0 : 2);
             double roll = r.NextDouble();
             int row = roll < 0.78 ? team + (roll < 0.25 ? 1 : 0) : 4 + r.Next(4);
@@ -196,8 +205,7 @@ internal sealed class Crowd
             float shift = 0.125f * row;
             (fans[c] ??= new Batch()).Add(body, at, s.In, sc, shift);
             fans[c].Add(screen, at, s.In, sc, shift);
-            (downs[c] ??= new Batch()).Add(down, at, s.In, sc, shift);
-            (ups[c] ??= new Batch()).Add(up, at, s.In, sc, shift);
+            for (int k = 0; k < 4; k++) (poses[c, k] ??= new Batch()).Add(arms[k], at, s.In, sc, shift);
             sumX[c] += x;
             count[c]++;
         }
@@ -207,22 +215,25 @@ internal sealed class Crowd
         {
             if (fans[c] == null) continue;
             total += count[c];
-            var go = new GameObject("Sector " + c);
+            var go = new GameObject("Group " + c);
             go.transform.SetParent(root.transform, false);
-            var ch = new Chunk { T = go.transform, Sector = c % Stadium.Sectors, Phase = (float)r.NextDouble() * 6.28f };
+            var g = new Group
+            {
+                T = go.transform, Sector = (c / per) % Stadium.Sectors, Phase = (float)r.NextDouble() * 6.28f,
+                NextHype = Time.unscaledTime + 2f + (float)r.NextDouble() * 20f, Poses = new Mesh[4],
+            };
             float avg = sumX[c] / Math.Max(1, count[c]);
-            ch.Side = avg < -8f ? 0 : avg > 8f ? 1 : -1;
-            var fm = Keep(fans[c].Build("fans " + c));
-            ch.Down = Keep(downs[c].Build("arms down " + c));
-            ch.Up = Keep(ups[c].Build("arms up " + c));
-            ch.Fans = Renderer(go.transform, "Fans", fm, out _);
-            ch.ArmsR = Renderer(go.transform, "Arms", ch.Down, out ch.Arms);
-            chunks.Add(ch);
+            g.Side = avg < -8f ? 0 : avg > 8f ? 1 : -1;
+            for (int k = 0; k < 4; k++) g.Poses[k] = Keep(poses[c, k].Build("arms " + poseNodes[k] + " " + c));
+            g.Fans = Renderer(go.transform, "Fans", Keep(fans[c].Build("fans " + c)), out _);
+            g.ArmsR = Renderer(go.transform, "Arms", g.Poses[Down], out g.Arms);
+            g.Pose = Down;
+            groups.Add(g);
         }
         for (int t = 0; t < 2; t++)
             if (chairs[t].Count > 0) Renderer(root.transform, "Chairs " + t, Keep(chairs[t].Build("chairs " + t)), out _);
         all.Add(this);
-        Plugin.Logger.LogInfo($"crowd: {total} fans on {seats.Count} seats, {chunks.Count} sectors");
+        Plugin.Logger.LogInfo($"crowd: {total} fans on {seats.Count} seats, {groups.Count} groups");
     }
 
     Mesh Keep(Mesh m) { meshes.Add(m); return m; }
@@ -248,7 +259,7 @@ internal sealed class Crowd
         if (root != null) Object.Destroy(root);
     }
 
-    /// Their team scored (0 red, 1 blue): that half of the stadium jumps with its arms up.
+    /// Their team scored (0 red, 1 blue): that half of the stadium jumps and waves.
     internal void Goal(int team, float _ = 0f)
     {
         goalAt = Time.unscaledTime;
@@ -256,7 +267,7 @@ internal sealed class Crowd
         if (Plugin.CrowdSounds.Value) Sfx.Play("roar", 0.75f);
     }
 
-    /// A fire shot: everyone gets up for a moment.
+    /// A special shot: everyone gets up for a moment.
     internal static void Ooh()
     {
         if (all.Count == 0) return;
@@ -264,65 +275,107 @@ internal sealed class Crowd
         if (Plugin.CrowdSounds.Value) Sfx.Play("ooh", 0.6f, Sfx.Vary(0.05f), 0.6f);
     }
 
-    internal void Tick(bool kickoff, bool live)
+    /// ball: where the ball is (world), or null; winner: the team that won at full time (-1 a draw), -2 not over.
+    internal void Tick(bool kickoff, bool live, NV3? ball = null, int winner = -2)
     {
         float now = Time.unscaledTime;
         float goalT = now - goalAt, oohT = now - oohAt, waveT = now - waveAt;
-        if (nextWave <= 0f) nextWave = now + 20f + (float)rnd.NextDouble() * 20f;
-        if (live && now > nextWave && goalT > 10f && waveT > 30f)
+        if (nextWave <= 0f) nextWave = now + 15f + (float)rnd.NextDouble() * 15f;
+        if (live && now > nextWave && goalT > 10f && waveT > 20f)
         {
             waveAt = now;
             waveT = 0f;
-            nextWave = now + 45f + (float)rnd.NextDouble() * 40f;
+            nextWave = now + 25f + (float)rnd.NextDouble() * 25f;
         }
-        foreach (var c in chunks)
+        // an attack: the ball near a goal gets the attacking team's fans up (red attacks the +X goal)
+        int attacking = -1;
+        if (live && ball.HasValue)
         {
-            float y;
-            bool arms = false, happy = false;
-            if (goalT < 7f && (c.Side < 0 || c.Side == goalTeam))
+            var b = ball.Value - center;
+            if (b.X > Arena.L / 2f - 14f) attacking = 0;
+            else if (b.X < -Arena.L / 2f + 14f) attacking = 1;
+        }
+        foreach (var g in groups)
+        {
+            float y, ph = g.Phase;
+            int pose = Down;
+            bool happy = false;
+            bool mine(int team) => g.Side < 0 || g.Side == team;
+            if (goalT < 8f && mine(goalTeam))
             {
-                float fade = Mathf.Clamp01((7f - goalT) / 1.5f);
-                y = 0.24f * MathF.Abs(MathF.Sin(goalT * 6.2f + c.Phase)) * fade;
-                arms = goalT < 5.5f || ((int)(goalT * 4f + c.Phase) & 1) == 0;
+                float fade = Mathf.Clamp01((8f - goalT) / 1.5f);
+                y = 0.28f * MathF.Abs(MathF.Sin(goalT * 6.5f + ph)) * fade;
+                pose = goalT > 6.5f ? Wave : (((int)(goalT * 5f + ph * 2f)) & 1) == 0 ? Up : Wave;
                 happy = true;
             }
-            else if (oohT < 1.7f)
+            else if (goalT < 8f)
+                y = -0.02f; // the other half: sat down, quiet
+            else if (winner > -2 && (winner < 0 || mine(winner)))
             {
-                y = 0.15f * MathF.Sin(oohT / 1.7f * MathF.PI);
-                arms = oohT < 1.2f && (c.Sector + (int)(c.Phase * 3f)) % 3 != 0;
+                y = 0.2f * MathF.Abs(MathF.Sin(now * 5.5f + ph));
+                pose = (((int)(now * 3f + ph)) & 1) == 0 ? Up : Wave;
+                happy = true;
+            }
+            else if (oohT < 1.8f)
+            {
+                y = 0.16f * MathF.Sin(oohT / 1.8f * MathF.PI);
+                pose = oohT < 1.2f && (g.Sector + (int)(ph * 3f)) % 3 != 0 ? Up : Down;
                 happy = oohT < 1.2f;
             }
-            else if (waveT < 6f)
+            else if (waveT < 7f)
             {
-                float front = waveT * 9f, bump = 0f; // sectors per second, two laps round the bowl
+                float front = waveT * 8f, bump = 0f; // sectors per second, two laps round the bowl
                 for (int lap = 0; lap < 2; lap++)
                 {
-                    float dd = front - (c.Sector + Stadium.Sectors * lap);
-                    if (dd > 0f && dd < 1.8f) bump = MathF.Max(bump, MathF.Sin(dd / 1.8f * MathF.PI));
+                    float dd = front - (g.Sector + ph * 0.08f + Stadium.Sectors * lap);
+                    if (dd > 0f && dd < 2f) bump = MathF.Max(bump, MathF.Sin(dd / 2f * MathF.PI));
                 }
-                y = 0.3f * bump;
-                arms = bump > 0.35f;
-                happy = arms;
+                y = 0.32f * bump;
+                pose = bump > 0.3f ? Up : Down;
+                happy = bump > 0.3f;
+            }
+            else if (attacking >= 0 && mine(attacking))
+            {
+                y = 0.09f + 0.04f * MathF.Abs(MathF.Sin(now * 6f + ph));
+                pose = (((int)(now * 2.5f + ph)) & 1) == 0 && ph > 2.5f ? Wave : Down;
             }
             else if (kickoff)
             {
-                arms = ((int)((now + c.Phase) * 5f) & 1) == 0; // clapping
-                y = 0.02f * MathF.Sin(now * 9f + c.Phase);
+                pose = ((int)((now + ph) * 4f) & 1) == 0 ? Clap : Down;
+                y = 0.025f * MathF.Sin(now * 8f + ph);
             }
-            else y = 0.012f * MathF.Sin(now * 1.4f + c.Phase);
-            c.T.localPosition = new Vector3 { x = 0f, y = y, z = 0f };
-            if (arms != c.ArmsUp) { c.Arms.sharedMesh = arms ? c.Up : c.Down; c.ArmsUp = arms; }
-            if (happy != c.Happy)
+            else
+            {
+                // murmuring: little pockets get hyped for a few seconds (stand, wave, cheer), the rest sway a bit
+                if (now > g.NextHype)
+                {
+                    g.HypeAt = now;
+                    g.HypeLen = 1.5f + (float)rnd.NextDouble() * 2.5f;
+                    g.NextHype = now + 6f + (float)rnd.NextDouble() * 22f;
+                }
+                float h = now - g.HypeAt;
+                if (h < g.HypeLen)
+                {
+                    float k = MathF.Sin(MathF.Min(1f, h / g.HypeLen) * MathF.PI);
+                    y = 0.12f * k + 0.05f * MathF.Abs(MathF.Sin(now * 7f + ph)) * k;
+                    pose = ph < 2f ? ((((int)(now * 3.5f + ph)) & 1) == 0 ? Wave : Down) : ph < 4f ? Up : Clap;
+                    happy = k > 0.3f;
+                }
+                else y = 0.03f * MathF.Sin(now * 1.6f + ph) + 0.015f * MathF.Sin(now * 4.1f + ph * 2f);
+            }
+            g.T.localPosition = new Vector3 { x = 0f, y = y, z = 0f };
+            if (pose != g.Pose) { g.Arms.sharedMesh = g.Poses[pose]; g.Pose = pose; }
+            if (happy != g.Happy)
             {
                 var m = happy ? cheer : calm;
-                c.Fans.sharedMaterial = m;
-                c.ArmsR.sharedMaterial = m;
-                c.Happy = happy;
+                g.Fans.sharedMaterial = m;
+                g.ArmsR.sharedMaterial = m;
+                g.Happy = happy;
             }
         }
-        // the murmur: louder after goals, oohs and during the wave; quieter the further the camera is
-        float vol = 0.2f + 0.45f * Mathf.Clamp01(1f - goalT / 7f) + 0.2f * Mathf.Clamp01(1f - oohT / 2f)
-                    + (kickoff ? 0.08f : 0f) + (waveT < 6f ? 0.15f : 0f);
+        // the murmur: louder after goals, oohs, during the wave and attacks; quieter the further the camera is
+        float vol = 0.22f + 0.45f * Mathf.Clamp01(1f - goalT / 7f) + 0.2f * Mathf.Clamp01(1f - oohT / 2f)
+                    + (kickoff ? 0.08f : 0f) + (waveT < 7f ? 0.15f : 0f) + (attacking >= 0 ? 0.1f : 0f) + (winner > -2 ? 0.2f : 0f);
         var cam = MenuScene.Cam != null ? MenuScene.Cam : Camera.main;
         float d = cam != null ? (Fx.N(cam.transform.position) - center).Length() : 0f;
         wantVolume = MathF.Max(wantVolume, vol * Mathf.Clamp01(1f - (d - 70f) / 160f));
@@ -377,14 +430,14 @@ internal sealed class FireShell
             list.Add(new Layer
             {
                 Mesh = mesh, Uv = p.Uvs, UvNow = new Il2CppStructArray<Vector2>(n), Col = new Il2CppStructArray<Color32>(n),
-                Spin = core ? -1.3f : 0.7f, Bright = core ? 1f : 0.8f,
+                Spin = core ? -1.3f : 0.7f, Bright = core ? 0.8f : 0.6f,
             });
         }
         layers = list.ToArray();
         go.SetActive(false);
     }
 
-    internal void Update(NV3 pos, NV3 vel, float radius, float heat, float now)
+    internal void Update(NV3 pos, NV3 vel, float radius, float heat, float now, int kind = Ball.FireShot)
     {
         // only once the glow shader is there: on the fallback shader the black parts wouldn't be see-through
         bool show = heat > 0.02f && vel.LengthSquared() > 4f && Fx.GlowReady;
@@ -397,6 +450,8 @@ internal sealed class FireShell
         float len = radius * (0.55f + 0.85f * heat) * (1f + 0.1f * MathF.Sin(now * 23f + 1f));
         t.localScale = Fx.V(w, w, len);
         float b = Math.Clamp(heat, 0f, 1f) * 255f;
+        // the flame texture is white-hot greys: the shot's colours tint it (outer flame cooler, core hotter)
+        var (hot, cool) = Ball.Colors(kind);
         foreach (var l in layers)
         {
             if (l.Uv == null) continue;
@@ -404,8 +459,9 @@ internal sealed class FireShell
             int n = l.UvNow.Length;
             for (int i = 0; i < n; i++) l.UvNow[i] = new Vector2 { x = l.Uv[i * 2] + off, y = l.Uv[i * 2 + 1] };
             l.Mesh.uv = l.UvNow;
-            byte v = (byte)(b * l.Bright);
-            var c = new Color32 { r = v, g = v, b = v, a = v };
+            var tint = l.Spin < 0f ? hot : Color.Lerp(hot, new Color { r = cool.r, g = cool.g, b = cool.b, a = 1f }, 0.55f);
+            float k = b * l.Bright;
+            var c = new Color32 { r = (byte)(k * tint.r), g = (byte)(k * tint.g), b = (byte)(k * tint.b), a = (byte)k };
             for (int i = 0; i < n; i++) l.Col[i] = c;
             l.Mesh.colors32 = l.Col;
         }

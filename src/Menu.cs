@@ -73,7 +73,9 @@ internal static class Menu
             y += 58f;
             Settings(ref y, x, w);
             Button("Start a match", x, y, w, 54f, Ui.Accent, Ui.AccentText, Match.Start);
-            y += 72f;
+            y += 66f;
+            Button("Training: the basics", x, y, w, 46f, Ui.Glass, Color.white, Training.Start);
+            y += 62f;
         }
         else
         {
@@ -97,7 +99,17 @@ internal static class Menu
                 Button("Leave match", x + w / 2f + 6f, y, w / 2f - 6f, 46f, Ui.Glass, Color.white, Match.Leave);
                 y += 58f;
             }
-            if (Match.IsHost)
+            if (Training.Active)
+            {
+                Ui.Section(panel, "TRAINING", x, y, w); y += 26f;
+                Button("Previous drill", x, y, w / 2f - 6f, 46f, Ui.Glass, Color.white, () => Training.Skip(-1));
+                Button("Next drill", x + w / 2f + 6f, y, w / 2f - 6f, 46f, Ui.Accent, Ui.AccentText, () => Training.Skip(1));
+                y += 58f;
+                Button("Start again", x, y, w / 2f - 6f, 46f, Ui.Glass, Color.white, Training.Restart);
+                Button("Play a match", x + w / 2f + 6f, y, w / 2f - 6f, 46f, Ui.Glass, Color.white, () => { Training.Stop(); Match.Restart(); });
+                y += 60f;
+            }
+            else if (Match.IsHost)
             {
                 Button("Restart match", x, y, w, 46f, Ui.Accent, Ui.AccentText, Match.Restart);
                 y += 58f;
@@ -123,6 +135,15 @@ internal static class Menu
             Ui.Label(panel, !joined ? "watching" : team == 0 ? "red" : "blue", Ui.medium, 15f, Ui.Dim, x, y, w, 28f, TextAlignmentOptions.MidlineRight);
             y += 30f;
         }
+        int cpuR = Bots.Count(0), cpuB = Bots.Count(1);
+        if (cpuR + cpuB > 0)
+        {
+            var dot = Ui.At(panel, "Dot", x, y + 7f, 14f, 14f);
+            Ui.Fill(dot, Ui.circle, Ui.Dim);
+            Ui.Label(panel, $"CPU  ·  {Bots.Levels[Bots.Level]}", Ui.medium, 16f, Ui.Ink, x + 24f, y, w - 120f, 28f);
+            Ui.Label(panel, $"{cpuR} red, {cpuB} blue", Ui.medium, 15f, Ui.Dim, x, y, w, 28f, TextAlignmentOptions.MidlineRight);
+            y += 30f;
+        }
         if (Match.Peers.Count == 0)
             Ui.Label(panel, "No one else with FIH Soccer in your lobby yet: you can still play alone.", Ui.medium, 14f, Ui.Dim, x, y, w, 40f).enableWordWrapping = true;
         panel.sizeDelta = new Vector2(440f, Mathf.Max(420f, y + 60f));
@@ -137,6 +158,13 @@ internal static class Menu
         Ui.Section(panel, "BALL", x, y, w); y += 26f;
         var ball = new Ui.Segmented(panel, x, y, w, 42f, Match.BallSizeNames, Match.SetBallSize);
         ball.Select(Match.BallSizeIndex);
+        y += 54f;
+        Ui.Section(panel, "CPU PLAYERS", x, y, w); y += 26f;
+        var size = new Ui.Segmented(panel, x, y, w, 42f, Bots.Sizes, i => { Plugin.TeamSize.Value = i; Match.Touch(); });
+        size.Select(Math.Clamp(Plugin.TeamSize.Value, 0, 3));
+        y += 50f;
+        var lvl = new Ui.Segmented(panel, x, y, w, 42f, Bots.Levels, i => { Plugin.CpuLevel.Value = i; Match.Touch(); });
+        lvl.Select(Bots.Level);
         y += 58f;
     }
 

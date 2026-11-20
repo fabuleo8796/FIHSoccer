@@ -5,13 +5,13 @@
                   a roof ring on columns with a light strip along its inner edge and trusses under it, four floodlight
                   towers, two LED screens hanging from the roof behind the goals, the players' tunnel, two dugouts,
                   corner flags, the turf ring round the pitch, and a big floating rock under the whole thing
-    fan.glb       one fan of the crowd: a phone (FIH style) with a screen face, its arms down and its arms up (two
-                  poses), and a stadium chair. The mod places a few thousand of them on the steps (Stadium.cs: the
+    fan.glb       one fan of the crowd: a phone (FIH style) with a screen face, four arm poses (down, up, waving with
+                  one arm, clapping), and a stadium chair. The CPU players are the same phone, bigger. The mod places a few thousand of them on the steps (Stadium.cs: the
                   same seat layout as seats() below) and swaps poses and faces when they cheer
     fireshot.glb  the flame shell round a fire shot: an outer flame and a hot core, a teardrop with its tail along +Y
     fan.png       the crowd's texture: two faces (calm, cheering) and colour swatches (case, arms, trim, seat; 8 colour
                   rows), the right half a copy with the cheering face, so one texture offset swaps every face
-    flame.png     the fire shell's flames: hot at the front, tongues of fire towards the tail
+    flame.jpg     the fire shell's flames in greys (the mod tints them): tongues of fire towards the tail
 
 Axes as in model.py (Blender X = the pitch's length, Y = its width, Z up; the mod reads Unity = (bx, bz, by)).
 The bowl is a rounded rectangle offset outwards: spine(k, f, d) gives the point at distance d out from the inner
@@ -184,13 +184,8 @@ def flame_texture(path):
     # the front (round the ball) is see-through so the ball shows; the fire grows from the widest part (v ~ 0.2)
     heat = heat * np.clip((v - 0.06) / 0.16, 0, 1) ** 1.5 * 0.92
     heat = np.clip(heat, 0, 1)
-    stops = [(0.0, (0, 0, 0)), (0.18, (0.35, 0.02, 0.0)), (0.4, (0.95, 0.22, 0.02)), (0.65, (1.0, 0.6, 0.08)),
-             (0.85, (1.0, 0.9, 0.4)), (1.0, (1.0, 1.0, 0.9))]
-    img = np.zeros((H, W, 3), F)
-    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
-        k = np.clip((heat - t0) / (t1 - t0), 0, 1)[..., None]
-        sel = ((heat >= t0) & (heat <= t1))[..., None]
-        img = np.where(sel, np.array(c0, F) * (1 - k) + np.array(c1, F) * k, img)
+    # white-hot greys: the mod tints them with the shot's colours (orange fire, blue, purple)
+    img = np.repeat((heat ** 0.9)[..., None], 3, axis=2).astype(F)
     textures.save(img, path, 'JPEG', 88)
 
 
@@ -610,7 +605,11 @@ def fan(ns):
     for name, pts in (("ArmsDown", [((-W / 2 + 0.01, 0, 0.48), (-W / 2 - 0.07, 0.02, 0.26), (-W / 2 - 0.05, 0.06, 0.12)),
                                     ((W / 2 - 0.01, 0, 0.48), (W / 2 + 0.07, 0.02, 0.26), (W / 2 + 0.05, 0.06, 0.12))]),
                       ("ArmsUp", [((-W / 2 + 0.01, 0, 0.52), (-W / 2 - 0.12, 0.0, 0.78), (-W / 2 - 0.16, 0.03, 1.02)),
-                                  ((W / 2 - 0.01, 0, 0.52), (W / 2 + 0.12, 0.0, 0.78), (W / 2 + 0.16, 0.03, 1.02))])):
+                                  ((W / 2 - 0.01, 0, 0.52), (W / 2 + 0.12, 0.0, 0.78), (W / 2 + 0.16, 0.03, 1.02))]),
+                      ("ArmsWave", [((-W / 2 + 0.01, 0, 0.48), (-W / 2 - 0.07, 0.02, 0.26), (-W / 2 - 0.05, 0.06, 0.12)),
+                                    ((W / 2 - 0.01, 0, 0.52), (W / 2 + 0.16, 0.02, 0.8), (W / 2 + 0.1, 0.05, 1.06))]),
+                      ("ArmsClap", [((-W / 2 + 0.01, 0, 0.5), (-W / 2 + 0.02, 0.2, 0.4), (-0.03, 0.27, 0.5)),
+                                    ((W / 2 - 0.01, 0, 0.5), (W / 2 - 0.02, 0.2, 0.4), (0.03, 0.27, 0.5))])):
         ab = Builder()
         for arm in pts:
             ab.tube(list(arm), 0.036, 3, 0)
@@ -823,3 +822,44 @@ def render_pics(ns, P, fan_coll, fire_coll, process_dir):
         # a red fan calm, a blue fan cheering, an empty chair: through crowd_for_pictures' own placing code
         crowd_for_pictures(ns, P.temp, fan_coll, only=[((-0.45, 0, 0), 0, False), ((0.45, 0, 0), 2, True), ((1.35, 0, 0), 0, None)])
     shot("16_fans", (0.45, 3.4, 1.2), (0.45, 0, 0.6), 50, crowd=False, extra=fans)
+
+
+def render_bots(ns, P, fan_coll):
+    """The CPU players: the fans' phone at Flippy size (x 1.9), red and blue, with their gems."""
+    M = ns["M"]
+    parts = {o.name: o for o in fan_coll.objects}
+    P.begin()
+    crowd_for_pictures(ns, P.temp, fan_coll)
+    S = 1.9
+
+    def bot(x, y, z, yaw, row, pose, cheer=False, lean=0.0):
+        me_v, me_f, me_uv = [], [], []
+        for name in ("Body", "Screen", pose):
+            src = parts[name].data
+            base = len(me_v)
+            rot = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, 'Z') @ Matrix.Rotation(math.radians(lean), 4, 'X') @ Matrix.Scale(S, 4)
+            me_v += [rot @ v.co for v in src.vertices]
+            lay = src.uv_layers[0]
+            for p in src.polygons:
+                me_f.append([base + i for i in p.vertices])
+                me_uv.append([(lay.data[li].uv[0] + (0.5 if cheer and name != pose or cheer and name == "Screen" else 0.0),
+                               lay.data[li].uv[1] + 0.125 * row) for li in p.loop_indices])
+        me = bpy.data.meshes.new("Bot")
+        me.from_pydata([tuple(v) for v in me_v], [], me_f)
+        me.materials.append(M["FanCase"])
+        lay = me.uv_layers.new(name="UVMap")
+        for p, uvl in zip(me.polygons, me_uv):
+            for li, t in zip(p.loop_indices, uvl):
+                lay.data[li].uv = t
+        ob = bpy.data.objects.new("Bot", me)
+        P.temp.objects.link(ob)
+        gem = P.place(P.marker, Matrix.Translation((x, y, z + 2.05)) @ Matrix.Scale(0.9, 4), {"Team": M["PrevRed"] if row == 0 else M["Team"]})
+        return ob
+
+    bot(-3.2, -1.0, 0.0, -100, 0, "ArmsDown", lean=14)
+    bot(-6.5, 3.5, 0.0, -80, 0, "ArmsDown")
+    bot(1.6, 0.6, 1.1, 95, 2, "ArmsUp", cheer=True, lean=-8)
+    bot(5.5, -3.0, 0.0, 110, 2, "ArmsWave", cheer=True)
+    P.place(P.ball, Matrix.Translation((-1.2, -0.6, 0.75)) @ Matrix.Scale(0.75, 4))
+    P.look((-9.5, -11.0, 3.4), (0.0, 0.5, 1.0), 34)
+    P.shoot("17_cpu_players")

@@ -16,7 +16,9 @@ public class SoccerDriver : MonoBehaviour
     bool usedDouble;
     float airSince;
     // your normal jump, measured from your own jumps: how much up speed one gives
-    float jumpSpeed = 7f, lastJumpTime = float.NaN, measureUntil, measureBase, measurePeak, prevVy;
+    float jumpSpeed = 7f, lastJumpTime = float.NaN, measureUntil, measureBase, measurePeak, prevVy, lastReset = -9f;
+    internal static float FlipResetAt = -99f, DoubleJumpAt = -99f; // for the training drills
+    bool measured;
     static bool loggedError, loggedHome;
 
     void Start()
@@ -80,10 +82,10 @@ public class SoccerDriver : MonoBehaviour
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("home screen: " + e); } }
     }
 
-    /// Space again in the air (once, until you touch something), only on the pitch. It's a second normal jump from
-    /// where you are: as strong as your own jumps (measured), along the way Flippy points: upright it goes up, leaning
-    /// it goes more forward (the way he leans) and less up. The up speed is set, not added, so jumping again right
-    /// after the first jump doesn't fling you into the sky.
+    /// Space again in the air (once, until you touch something), only on the pitch: a fresh jump from where you are,
+    /// at least 9.5 m/s up (or 1.3x your own measured jump if that's more), along the way Flippy points (upright: up;
+    /// leaning: more forward). The up speed is set, not added (no flinging into the sky right after a jump), and all the
+    /// speed you had is kept, so it never feels like it stops you.
     [HideFromIl2Cpp]
     void DoubleJump(Keyboard kb)
     {
@@ -94,15 +96,29 @@ public class SoccerDriver : MonoBehaviour
         if (!Match.Arena.OnPitch(Fx.N(me.transform.position))) return;
         bool touching = me.groundContact.IsTouching();
         if (touching) { usedDouble = false; airSince = Time.time; return; }
+        // a flip reset (as in Rocket League): in the air, Flippy's underside touches the ball: the double jump is back
+        var ball = Match.Ball;
+        if (usedDouble && ball != null && Time.unscaledTime - ball.UnderTouchAt < 0.12f && Time.time - lastReset > 0.4f)
+        {
+            usedDouble = false;
+            lastReset = Time.time;
+            FlipResetAt = Time.unscaledTime;
+            var at = Fx.N(me.transform.position);
+            Ball.Burst(at, Fx.C(0.35f, 1f, 0.9f), 26, 4.5f);
+            Effects.DoubleJump(at - new NV3(0, 0.5f, 0));
+            Sfx.Play("reset", 0.7f);
+        }
         if (usedDouble || Time.time - airSince < 0.12f || !kb.spaceKey.wasPressedThisFrame) return;
         usedDouble = true;
+        DoubleJumpAt = Time.unscaledTime;
         var v = Fx.N(me.rb.linearVelocity);
         var up = Fx.N(me.transform.up);
         if (up.Y < 0f) up = -up; // upside down: the end that's up
-        var dir = NV3.Normalize(up + new NV3(0f, 0.6f, 0f));
-        var add = dir * (jumpSpeed * Math.Clamp(Plugin.DoubleJumpPower.Value, 0.2f, 3f));
-        var side = new NV3(v.X, 0f, v.Z) * 0.65f + new NV3(add.X, 0f, add.Z);
-        me.rb.linearVelocity = Fx.V(new NV3(side.X, MathF.Max(v.Y, add.Y), side.Z));
+        var dir = NV3.Normalize(up + new NV3(0f, 0.9f, 0f));
+        float strength = MathF.Max(9.5f, jumpSpeed * 1.3f) * Math.Clamp(Plugin.DoubleJumpPower.Value, 0.2f, 3f);
+        var add = dir * strength;
+        float vy = MathF.Max(v.Y, MathF.Max(add.Y, strength * 0.75f)); // even leaning hard, it still lifts you
+        me.rb.linearVelocity = Fx.V(new NV3(v.X + add.X, vy, v.Z + add.Z));
         Ball.Burst(Fx.N(me.transform.position) - new NV3(0, 0.6f, 0), Fx.C(0.85f, 0.95f, 1f), 18, 3.5f);
         Effects.DoubleJump(Fx.N(me.transform.position) - new NV3(0, 0.7f, 0));
         Sfx.Play("whoosh", 0.55f, Sfx.Vary());
@@ -126,7 +142,13 @@ public class SoccerDriver : MonoBehaviour
             else if (measureUntil > 0f)
             {
                 float got = measurePeak - measureBase;
-                if (got > 2.5f && got < 16f) jumpSpeed = jumpSpeed * 0.5f + got * 0.5f;
+                if (got > 2.5f && got < 16f)
+                {
+                    bool first = !measured;
+                    measured = true;
+                    jumpSpeed = first ? got : jumpSpeed * 0.5f + got * 0.5f;
+                    if (first) Plugin.Logger.LogInfo($"double jump: your jump gives {got:0.0} m/s up, the double jump {MathF.Max(9.5f, jumpSpeed * 1.3f) * Plugin.DoubleJumpPower.Value:0.0}");
+                }
                 measureUntil = 0f;
             }
             prevVy = vy;

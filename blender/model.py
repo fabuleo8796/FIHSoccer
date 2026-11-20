@@ -619,6 +619,7 @@ if "--stadium-pics" in ARGS:
     import preview  # noqa: E402
     P = preview.Pics(scene, os.path.join(PRIV, "pics"), TEX, {"M": M, "ball": ball_src, "marker": mark_src, "net": None})
     stadium.render_pics(globals(), P, C_FAN, C_FIRE, os.path.join(PRIV, "process"))
+    stadium.render_bots(globals(), P, C_FAN)
 
 if "--no-render" not in ARGS and "--stadium-pics" not in ARGS:
     import preview  # noqa: E402

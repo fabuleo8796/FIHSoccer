@@ -20,6 +20,7 @@ internal sealed class Arena
 
     internal readonly NV3 Center;
     internal Crowd Crowd;
+    internal Ball BallRef; // this pitch's ball (the match's or the home screen's), for the crowd
     readonly GameObject root;
     readonly Net[] nets = new Net[2]; // 0 red (-X), 1 blue (+X)
 
@@ -106,12 +107,15 @@ internal sealed class Arena
         }
     }
 
+    /// Posts, crossbars and nets were on the default layer; if the ball's layer doesn't touch it, they move to the ball's.
+    static int FrameLayer => Physics.GetIgnoreLayerCollision(Ball.Layer, 0) ? Ball.Layer : 0;
+
     void Box(string name, NV3 at, NV3 size, int layer)
     {
         var go = new GameObject(name);
         go.transform.SetParent(root.transform, false);
         go.transform.position = Fx.V(Center + at);
-        go.layer = layer;
+        go.layer = layer == 0 ? FrameLayer : layer;
         go.AddComponent<BoxCollider>().size = Fx.V(size);
     }
 
@@ -120,6 +124,7 @@ internal sealed class Arena
         var go = new GameObject(name);
         go.transform.SetParent(root.transform, false);
         go.transform.position = Fx.V(Center + at);
+        go.layer = FrameLayer;
         var c = go.AddComponent<CapsuleCollider>();
         c.radius = radius;
         c.height = height;
@@ -172,7 +177,9 @@ internal sealed class Arena
             bool demo = LedOverride >= 0 || !Match.Exists || Match.Arena != this;
             bool kickoff = demo ? LedOverride == 3 : Match.Phase == Phase.Kickoff;
             bool live = demo || Match.Phase == Phase.Live;
-            try { Crowd.Tick(kickoff, live); }
+            int winner = demo || Match.Phase != Phase.Over ? -2 : Match.ScoreR > Match.ScoreB ? 0 : Match.ScoreB > Match.ScoreR ? 1 : -1;
+            NV3? ball = BallRef != null ? BallRef.Pos : null;
+            try { Crowd.Tick(kickoff, live, ball, winner); }
             catch (Exception e) { Plugin.Logger.LogError("crowd: " + e); Crowd.Destroy(); Crowd = null; }
         }
     }
@@ -200,10 +207,10 @@ internal sealed class Arena
             tint = ((int)(now * 5f) & 1) == 0 ? c : Color.Lerp(c, Color.white, 0.55f);
         }
         else if (Match.Phase == Phase.Kickoff) row = 3;
-        else if (now - Match.FireShotAt < 2.5f) row = 2;
+        else if (now - Match.FireShotAt < 2.5f) { row = 2; if (Match.FireShotKind == Ball.Purple) tint = Fx.C(0.85f, 0.45f, 1f); }
         scroll = (scroll + Time.deltaTime * (row == 0 ? 0.07f : 0.15f)) % 1f;
         led.mainTextureOffset = new Vector2 { x = scroll, y = -0.25f * row };
-        if (row != ledRow || row == 1) Fx.Paint(led, tint);
+        if (row != ledRow || row == 1 || row == 2) Fx.Paint(led, tint);
         ledRow = row;
     }
 

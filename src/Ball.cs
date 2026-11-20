@@ -11,7 +11,8 @@ namespace FIHSoccer;
 /// the ball every physics step and hits it just before they touch (the hit uses the speed of the exact point of Flippy
 /// that touches it, so a fast flip smacks it). The player who touched it last "owns" it: their game is the reference
 /// and sends its state; the others simulate too and get corrected. Other players' Flippys pass through it on your
-/// screen (their own game hits it). A fast ball catches fire; a fire shot flies harder and drops slower.
+/// screen (their own game hits it). A fast ball catches fire. Special shots, by how hard it was hit: a blue shot (blue
+/// flames), a fire shot (harder, flatter), and a purple shot (a fire shot hit while Flippy is in the air: super fast).
 internal sealed class Ball
 {
     internal readonly GameObject Go;
@@ -23,6 +24,7 @@ internal sealed class Ball
     internal int KickSeq;       // goes up with every touch; the highest wins
     float lastKick, lastEmit;
     internal float LastHitSpeed, LastHitTime;
+    internal float UnderTouchAt = -99f; // Flippy's underside touched the ball (a flip reset if he's in the air)
     NV3 prevPos;
     internal bool Frozen;       // kickoff and goal pauses
 
@@ -33,7 +35,8 @@ internal sealed class Ball
     internal NV3 ArenaCenter;           // for the post and crossbar sounds
     NV3 lastVel;
     float quietUntil;
-    internal float FireUntil;   // a fire shot is flying (harder, flatter)
+    internal int Shot;          // the last special shot: 0 none, 1 blue, 2 fire, 3 purple (a fire shot hit in the air)
+    internal float ShotUntil;   // it flies special until then (blue a bit, fire and purple harder and flatter)
     FireShell shell;
 
     public Ball(NV3 at, float radius)
@@ -45,6 +48,7 @@ internal sealed class Ball
         try { Models.Spawn("ball", Go.transform); } // modeled in Blender: radius 1, scaled to the ball's size
         catch (Exception e) { Plugin.Logger.LogError("ball model: " + e); }
         Go.transform.localScale = Fx.V(radius, radius, radius);
+        Go.layer = Layer;
         col = Go.AddComponent<SphereCollider>();
         col.radius = 1f;
         var pm = new PhysicsMaterial("FIHSoccer ball")
@@ -71,6 +75,52 @@ internal sealed class Ball
         trail = new Trail();
         try { shell = new FireShell(); }
         catch (Exception e) { Plugin.Logger.LogWarning("fire shell: " + e.Message); shell = null; }
+    }
+
+    internal const int Blue = 1, FireShot = 2, Purple = 3;
+    internal static float Now() => Time.unscaledTime;
+
+    /// Which special shot a hit of this speed is (0 none).
+    internal static int KindFor(float speed, bool airborne)
+    {
+        if (!Plugin.Fire.Value) return 0;
+        if (speed > Plugin.FireSpeed.Value * 1.35f) return airborne ? Purple : FireShot;
+        return speed > Plugin.FireSpeed.Value * 1.12f ? Blue : 0;
+    }
+
+    /// The flame colours of a kind: hot (where a flame starts) and cool (where it fades).
+    internal static (Color hot, Color cool) Colors(int kind) => kind switch
+    {
+        Blue => (Fx.C(0.75f, 0.92f, 1f), Fx.C(0.1f, 0.35f, 1f, 0f)),
+        Purple => (Fx.C(1f, 0.75f, 1f), Fx.C(0.55f, 0.1f, 1f, 0f)),
+        _ => (Fx.C(1f, 0.92f, 0.5f), Fx.C(0.95f, 0.15f, 0.02f, 0f)),
+    };
+
+    /// The kind a kick message carries in its hit speed (speed + 1000 x kind).
+    internal static float Pack(float speed, int kind) => speed + 1000f * kind;
+    internal static (float speed, int kind) Unpack(float hit) { int k = Math.Clamp((int)(hit / 1000f), 0, 3); return (hit - 1000f * k, k); }
+
+    static int layer = -1;
+
+    /// The ball's physics layer: one that touches Flippy's layer (6), the pitch's (3) and itself (the CPU players).
+    /// "Ignore Raycast" (2) first, so the game's camera rays don't bump into the ball; the default layer doesn't touch
+    /// Flippy in this game. Picked once from the game's own collision matrix.
+    internal static int Layer
+    {
+        get
+        {
+            if (layer >= 0) return layer;
+            const int player = 6, ground = 3;
+            bool Hits(int a, int b) => !Physics.GetIgnoreLayerCollision(a, b);
+            var order = new List<int> { 2 };
+            for (int l = 0; l < 32; l++) if (l != 2 && l != ground && l != player && l != 5) order.Add(l);
+            order.Add(ground);
+            foreach (int l in order)
+                if (Hits(l, player) && Hits(l, ground) && Hits(l, l)) { layer = l; break; }
+            if (layer < 0) layer = 0;
+            Plugin.Logger.LogInfo($"ball layer: {layer} ({LayerMask.LayerToName(layer)}), touches Flippy: {Hits(layer, player)}");
+            return layer;
+        }
     }
 
     internal NV3 Pos => Fx.N(rb.position);
@@ -130,14 +180,14 @@ internal sealed class Ball
         }
     }
 
-    /// Every physics step: a fire shot carries (little air drag, gravity partly cancelled) until it slows down.
+    /// Every physics step: a special shot carries (little air drag, gravity partly cancelled) until it slows down.
     internal void Fly(float now)
     {
-        bool flying = !Frozen && now < FireUntil && Speed > Plugin.FireSpeed.Value;
+        bool flying = !Frozen && now < ShotUntil && Speed > Plugin.FireSpeed.Value * 0.8f;
         rb.linearDamping = flying ? 0.02f : 0.12f;
         if (!flying) return;
         var v = rb.linearVelocity;
-        v.y += 9.81f * 0.42f * Time.fixedDeltaTime;
+        v.y += 9.81f * (Shot == Purple ? 0.55f : Shot == FireShot ? 0.42f : 0.2f) * Time.fixedDeltaTime;
         rb.linearVelocity = v;
     }
 
@@ -172,13 +222,13 @@ internal sealed class Ball
     }
 
     /// A kick from the home screen's demo gems: the new velocity, sparks (and the shockwave, fire) where it was hit.
-    internal void Launch(NV3 velocity, NV3 contact)
+    internal void Launch(NV3 velocity, NV3 contact, int kind = -1)
     {
         if (Frozen) return;
         rb.linearVelocity = Fx.V(velocity);
         rb.angularVelocity = Fx.V(new NV3(velocity.Z, 0f, -velocity.X) * (0.6f / MathF.Max(0.3f, Radius)));
         LastHitSpeed = velocity.Length();
-        HitFx(contact, LastHitSpeed);
+        HitFx(contact, LastHitSpeed, kind < 0 ? KindFor(LastHitSpeed, false) : kind);
     }
 
     internal void Resize(float radius)
@@ -224,7 +274,7 @@ internal sealed class Ball
     /// Our Flippy against the ball, every physics step. Returns true when we hit it (we now own it).
     internal bool TryKick(EHS.PlayerRef me, float now)
     {
-        if (Frozen || me == null) return false;
+        if (me == null) return false;
         var pc = me.playerCollider;
         var prb = me.rb;
         if (pc == null || prb == null) return false;
@@ -241,7 +291,8 @@ internal sealed class Ball
         // it, with Flippy bouncing back). Slow touches (dribbling, standing on it, pinning it to a board) are left to
         // the physics: the ball is solid for Flippy, and nothing moves it by hand into the grass or a board any more.
         float reach = Radius + 0.06f + MathF.Max(0f, vn) * Time.fixedDeltaTime * 1.5f;
-        if (d > reach) return false;
+        if (d < Radius + 0.12f && n.Y < -0.45f) UnderTouchAt = now; // the ball is under him: like landing on it
+        if (Frozen || d > reach) return false;
         // overlapping anyway (the physics didn't keep them apart): move it out with speed, never by moving it, so the
         // physics still stops it at the grass and the boards
         float pen = Radius - 0.01f - d;
@@ -256,10 +307,13 @@ internal sealed class Ball
         var newVel = vBall + n * vn * (1f + 0.55f) * power + vPoint * 0.18f;
         newVel += new NV3(0, MathF.Min(6f, vn * 0.22f), 0); // a little lift, so hits fly
         float s = newVel.Length(), cap = 48f;
-        if (Plugin.Fire.Value && s > Plugin.FireSpeed.Value * 1.35f)
+        bool airborne = false;
+        try { airborne = me.groundContact != null && !me.groundContact.IsTouching(); } catch { }
+        int kind = KindFor(s, airborne);
+        if (kind >= FireShot)
         {
-            // a fire shot: harder, and allowed to go faster
-            float boost = Math.Clamp(Plugin.FirePower.Value, 1f, 2.5f);
+            // a fire shot flies harder, a purple shot (hit in the air) much harder, and they may go faster
+            float boost = Math.Clamp(kind == Purple ? Plugin.PurplePower.Value : Plugin.FirePower.Value, 1f, 3f);
             newVel *= boost;
             cap *= boost;
             s = newVel.Length();
@@ -275,80 +329,81 @@ internal sealed class Ball
         LastHitTime = now;
         Owner = Net.Me != 0 ? Net.Me : 1;
         KickSeq++;
-        HitFx(bc - n * Radius, LastHitSpeed);
+        HitFx(bc - n * Radius, LastHitSpeed, kind);
         return true;
     }
 
-    /// Sparks where it was hit; a hard hit gets a ring of fire.
-    internal void HitFx(NV3 at, float speed)
+    /// Sparks where it was hit; a special shot gets a small burst of its flames.
+    internal void HitFx(NV3 at, float speed, int kind = 0)
     {
         if (fire == null) return;
-        int n = (int)Math.Clamp(speed * 0.8f, 4f, 40f);
         var rnd = new System.Random();
+        var (hot, cool) = Colors(kind);
+        int n = (int)Math.Clamp(speed * 0.6f, 4f, 26f);
         for (int i = 0; i < n; i++)
         {
             var dir = NV3.Normalize(new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.3f, (float)rnd.NextDouble() - 0.5f));
             sparks.Spawn(at, dir * (3f + speed * 0.25f) * (0.5f + (float)rnd.NextDouble()), 0.35f + 0.25f * (float)rnd.NextDouble(),
-                0.12f + 0.1f * (float)rnd.NextDouble(), Fx.C(1f, 1f, 0.85f), Fx.C(1f, 0.5f, 0.1f, 0f), Fx.Spark, 6f);
+                0.12f + 0.1f * (float)rnd.NextDouble(), kind > 0 ? hot : Fx.C(1f, 1f, 0.85f), kind > 0 ? cool : Fx.C(1f, 0.5f, 0.1f, 0f), Fx.Spark, 6f);
         }
-        bool fireShot = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value * 1.35f;
         LastHitTime = Time.unscaledTime;
-        Sfx.At(fireShot ? "kickhard" : "kick", at, Math.Clamp(0.35f + speed / 30f, 0.35f, 1f), Sfx.Vary());
-        if (fireShot) Sfx.At("flame", at, 0.8f);
-        if (speed > 12f) Effects.Shockwave(at, Vel, speed, fireShot);
-        if (fireShot)
+        Sfx.At(kind >= FireShot ? "kickhard" : "kick", at, Math.Clamp(0.35f + speed / 30f, 0.35f, 1f), Sfx.Vary());
+        if (speed > 12f) Effects.Shockwave(at, Vel, speed, kind);
+        if (kind <= 0) return;
+        Shot = kind;
+        ShotUntil = Time.unscaledTime + (kind == Blue ? 1.6f : 2.6f);
+        Sfx.At("flame", at, kind == Blue ? 0.5f : 0.75f, kind == Blue ? 1.25f : kind == Purple ? 1.45f : 1f);
+        if (kind == Purple) Sfx.At("whoosh", at, 0.8f, 0.7f);
+        if (kind >= FireShot)
         {
             Match.FireShotAt = Time.unscaledTime;
-            FireUntil = Time.unscaledTime + 2.6f;
-            // a burst of fire: a ring along the ground, a ball of flame, a double shock ring
-            for (int i = 0; i < 40; i++)
-            {
-                float a = MathF.PI * 2f * i / 40f;
-                var dir = new NV3(MathF.Cos(a), 0.15f, MathF.Sin(a));
-                fire.Spawn(at, dir * 13f, 0.55f, 0.85f, Fx.C(1f, 0.85f, 0.3f), Fx.C(1f, 0.2f, 0.02f, 0f), Fx.Flame, 0f, 1f);
-            }
-            for (int i = 0; i < 24; i++)
-            {
-                var dir = NV3.Normalize(new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f, (float)rnd.NextDouble() - 0.5f));
-                fire.Spawn(at, dir * (4f + 5f * (float)rnd.NextDouble()), 0.5f + 0.3f * (float)rnd.NextDouble(), Radius * 2.2f, Fx.C(1f, 0.95f, 0.6f), Fx.C(1f, 0.25f, 0.03f, 0f), Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
-            }
-            sparks.Spawn(at, NV3.Zero, 0.35f, Radius * 6.5f, Fx.C(1f, 0.7f, 0.2f, 0.95f), Fx.C(1f, 0.3f, 0f, 0f), Fx.Ring, 0f);
-            sparks.Spawn(at, NV3.Zero, 0.6f, Radius * 11f, Fx.C(1f, 0.85f, 0.4f, 0.6f), Fx.C(1f, 0.2f, 0f, 0f), Fx.Ring, 0f);
-            Crowd.Ooh();
+            Match.FireShotKind = kind;
         }
+        // a small burst: a ring of flames along the ground and one shock ring, in the shot's colours
+        int ring = kind == Blue ? 10 : 16;
+        for (int i = 0; i < ring; i++)
+        {
+            float a = MathF.PI * 2f * i / ring;
+            fire.Spawn(at, new NV3(MathF.Cos(a), 0.15f, MathF.Sin(a)) * 9f, 0.4f, 0.55f, hot, cool, Fx.Flame, 0f, 1f);
+        }
+        sparks.Spawn(at, NV3.Zero, 0.3f, Radius * (kind == Purple ? 6f : 4.5f), Fx.C(hot.r, hot.g, hot.b, 0.85f), cool, Fx.Ring, 0f);
+        Crowd.Ooh();
     }
 
-    /// Fire on a fast ball (more and bigger the faster), a trail of embers and smoke behind it.
+    /// Fire on a fast ball (orange; a special shot in its own colours), a trail and a few embers behind it.
     internal void Tick(float dt, float now, Camera cam)
     {
         var p = Pos;
         float speed = Speed;
-        if (Plugin.Fire.Value && speed > Plugin.FireSpeed.Value && !Frozen)
+        int kind = now < ShotUntil && !Frozen ? Shot : 0;
+        bool burning = Plugin.Fire.Value && !Frozen && (speed > Plugin.FireSpeed.Value || (kind > 0 && speed > 6f));
+        if (burning)
         {
             float heat = Mathf.Clamp01((speed - Plugin.FireSpeed.Value) / 18f);
+            if (kind > 0) heat = MathF.Max(heat, kind == Blue ? 0.35f : 0.5f);
+            var (hot, cool) = Colors(kind);
             var back = speed > 0.01f ? -Vel / speed : NV3.Zero;
             var rnd = new System.Random((int)(now * 1000));
-            if (now < FireUntil) heat = MathF.Max(heat, 0.6f); // a fire shot burns big all the way
-            int count = 3 + (int)(heat * 9f);
+            int count = 2 + (int)(heat * 4f);
             for (int i = 0; i < count; i++)
             {
                 float t = (float)rnd.NextDouble();
                 var at = prevPos + (p - prevPos) * t; // fill the gap between frames: a solid trail
                 var jitter = new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * Radius;
-                fire.Spawn(at + jitter, back * (2f + 4f * heat) + new NV3(0, 1.5f, 0), 0.3f + 0.35f * heat, Radius * (1.3f + 1.6f * heat), Fx.C(1f, 0.92f, 0.5f), Fx.C(0.95f, 0.15f, 0.02f, 0f), Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
+                fire.Spawn(at + jitter, back * (2f + 4f * heat) + new NV3(0, 1.5f, 0), 0.25f + 0.25f * heat, Radius * (1.0f + 0.8f * heat), hot, cool, Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
             }
-            if (now - lastEmit > 0.03f)
+            if (now - lastEmit > 0.05f)
             {
                 lastEmit = now;
-                sparks.Spawn(p, back * 3f + new NV3((float)rnd.NextDouble() - 0.5f, 1.5f, (float)rnd.NextDouble() - 0.5f) * 2f, 0.6f, 0.1f, Fx.C(1f, 0.8f, 0.3f), Fx.C(1f, 0.3f, 0f, 0f), Fx.Spark, 5f);
-                smoke.Spawn(p, back + new NV3(0, 1.2f, 0), 1.1f, Radius * (1.2f + heat), Fx.C(0.2f, 0.18f, 0.18f, 0.45f * heat), Fx.C(0.1f, 0.1f, 0.1f, 0f), Fx.Puff, 1f, 1f);
+                sparks.Spawn(p, back * 3f + new NV3((float)rnd.NextDouble() - 0.5f, 1.5f, (float)rnd.NextDouble() - 0.5f) * 2f, 0.5f, 0.1f, hot, cool, Fx.Spark, 5f);
+                if (kind != Purple && kind != Blue)
+                    smoke.Spawn(p, back + new NV3(0, 1.2f, 0), 1.0f, Radius * (1.1f + heat), Fx.C(0.2f, 0.18f, 0.18f, 0.35f * heat), Fx.C(0.1f, 0.1f, 0.1f, 0f), Fx.Puff, 1f, 1f);
             }
         }
         prevPos = p;
-        bool burning = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value && !Frozen;
-        float shellHeat = !burning ? 0f : MathF.Max(Mathf.Clamp01((speed - Plugin.FireSpeed.Value) / 18f), now < FireUntil ? 0.75f : 0f);
-        shell?.Update(p, Vel, Radius, shellHeat, now);
-        trail.Update(p, Radius, Frozen ? 0f : speed, burning, now, cam);
+        float shellHeat = kind == 0 ? 0f : kind == Blue ? 0.55f : kind == FireShot ? 0.75f : 1f;
+        shell?.Update(p, Vel, Radius, shellHeat, now, kind);
+        trail.Update(p, Radius, Frozen ? 0f : speed, burning, now, cam, kind);
         // slamming into the grass: grass bits, dust, a ring
         float vy = Vel.Y;
         if (!float.IsNaN(GroundY) && !Frozen && prevVy < -4.5f && vy > -1f && p.Y - GroundY < Radius + 0.4f)

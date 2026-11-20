@@ -190,26 +190,27 @@ internal static class HomeUI
         float y = 530f, delay = 0.24f;
         void Row(string label, string right, Action click, bool soccer = false)
         {
-            var it = Add(label, 112f, y, 560f, 66f, delay, -60f, 0f, true);
+            var it = Add(label, 112f, y, 560f, 62f, delay, -60f, 0f, true);
             it.BackColor = Fx.C(1f, 1f, 1f, 0.1f);
             it.HoverColor = Fx.C(1f, 1f, 1f, 0.2f);
             it.Back = Ui.Fill(it.Rt, Ui.rounded, it.BackColor, true);
-            var edge = Ui.At(it.Rt, "Edge", 0f, 0f, 560f, 66f);
+            var edge = Ui.At(it.Rt, "Edge", 0f, 0f, 560f, 62f);
             Ui.Fill(edge, Ui.rounded, soccer ? Fx.C(0.24f, 1f, 0.48f, 0.35f) : Fx.C(1f, 1f, 1f, 0.06f));
             edge.SetAsFirstSibling();
-            it.Bar = Ui.Fill(Ui.At(it.Rt, "Bar", 0f, 14f, 5f, 38f), Ui.small, Fx.C(0.24f, 1f, 0.48f, 0f));
-            Ui.Label(it.Rt, label, Ui.semiBold, 27f, soccer ? Ui.Accent : Ui.Ink, 30f, 0f, 400f, 66f).characterSpacing = 1.5f;
-            var r = Ui.Label(it.Rt, right, Ui.medium, 16f, Ui.Dim, 0f, 0f, 534f, 66f, TextAlignmentOptions.MidlineRight);
+            it.Bar = Ui.Fill(Ui.At(it.Rt, "Bar", 0f, 12f, 5f, 38f), Ui.small, Fx.C(0.24f, 1f, 0.48f, 0f));
+            Ui.Label(it.Rt, label, Ui.semiBold, 27f, soccer ? Ui.Accent : Ui.Ink, 30f, 0f, 400f, 62f).characterSpacing = 1.5f;
+            var r = Ui.Label(it.Rt, right, Ui.medium, 16f, Ui.Dim, 0f, 0f, 534f, 62f, TextAlignmentOptions.MidlineRight);
             r.characterSpacing = 4f;
             Ui.Click(it.Rt.gameObject, it.Back, click);
-            y += 76f;
+            y += 70f;
             delay += 0.06f;
         }
         Row("PLAY WITH FRIENDS", "HOST", () => LoadScreen.QuickStart(true));
+        Row("TRAINING", "THE BASICS", () => { LoadScreen.QuickStart(); LoadScreen.TrainingNext = true; });
         Row("JOIN A LOBBY", "FRIENDS", () => { LoadScreen.Arm(true); MenuHook.PressJoin(); });
         if (MenuHook.Customize != null) Row("CUSTOMIZE", "SKINS", () => MenuHook.Press(MenuHook.Customize));
         if (MenuHook.Settings != null) Row("SETTINGS", "GAME", () => MenuHook.Press(MenuHook.Settings));
-        Row("SOCCER SETTINGS", "MATCH · BALL", OpenPanel, true);
+        Row("SOCCER SETTINGS", "MATCH · BOTS", OpenPanel, true);
 
         // small text buttons: classic menu, quit, and anything else the game's home column has
         float x = 116f;
@@ -329,7 +330,7 @@ internal static class HomeUI
     static void BuildPanel()
     {
         panel = Ui.Node(uiRoot, "Soccer settings");
-        Ui.Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(120f, 10f), new Vector2(640f, 760f));
+        Ui.Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(120f, 0f), new Vector2(640f, 960f));
         Ui.Fill(panel, Ui.rounded, Fx.C(0.03f, 0.055f, 0.1f, 0.94f), true);
         panelGroup = panel.gameObject.AddComponent<CanvasGroup>();
         var h = Ui.Label(panel, "<color=#3DFF7A>SOCCER</color> SETTINGS", Ui.semiBold, 34f, Color.white, 40f, 28f, 480f, 50f);
@@ -343,14 +344,20 @@ internal static class HomeUI
         var ball = new Ui.Segmented(panel, 40f, 254f, 560f, 52f, Match.BallSizeNames, Match.SetBallSize, 19f);
         ball.Select(Match.BallSizeIndex);
 
-        Ui.Section(panel, "GAMEPLAY", 40f, 340f, 560f);
-        Switch("Double jump on the pitch", null, Plugin.DoubleJump, 372f);
-        Switch("Fire on fast balls", null, Plugin.Fire, 424f);
-        Ui.Section(panel, "HOME SCREEN", 40f, 500f, 560f);
-        Switch("Start a match when I play", "Off: you land in the world, " + Ui.KeyName(Plugin.MenuKey.Value) + " starts one", Plugin.AutoMatch, 532f);
-        Switch("Soccer home screen", "Off: the classic Flipping is Hard menu", Plugin.SoccerHome, 604f);
+        Ui.Section(panel, "CPU PLAYERS", 40f, 332f, 560f);
+        var size = new Ui.Segmented(panel, 40f, 362f, 560f, 52f, Bots.Sizes, i => { Plugin.TeamSize.Value = i; Match.Touch(); }, 19f);
+        size.Select(Math.Clamp(Plugin.TeamSize.Value, 0, 3));
+        var lvl = new Ui.Segmented(panel, 40f, 424f, 560f, 52f, Bots.Levels, i => { Plugin.CpuLevel.Value = i; Match.Touch(); }, 19f);
+        lvl.Select(Bots.Level);
 
-        var done = Ui.At(panel, "Done", 40f, 664f, 560f, 62f);
+        Ui.Section(panel, "GAMEPLAY", 40f, 512f, 560f);
+        Switch("Double jump on the pitch", null, Plugin.DoubleJump, 544f);
+        Switch("Fire on fast balls", null, Plugin.Fire, 596f);
+        Ui.Section(panel, "HOME SCREEN", 40f, 672f, 560f);
+        Switch("Start a match when I play", "Off: you land in the world, " + Ui.KeyName(Plugin.MenuKey.Value) + " starts one", Plugin.AutoMatch, 704f);
+        Switch("Soccer home screen", "Off: the classic Flipping is Hard menu", Plugin.SoccerHome, 776f);
+
+        var done = Ui.At(panel, "Done", 40f, 856f, 560f, 62f);
         var doneBack = Ui.Fill(done, Ui.rounded, Ui.Accent, true);
         Ui.Label(done, "DONE", Ui.semiBold, 24f, Ui.AccentText, 0f, 0f, 560f, 62f, TextAlignmentOptions.Center).characterSpacing = 3f;
         Ui.Click(done.gameObject, doneBack, ClosePanel);

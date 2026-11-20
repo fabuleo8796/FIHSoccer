@@ -49,6 +49,8 @@ internal static class LoadScreen
     /// start within 8 s (a question we didn't expect), the screen gives way to the game's save list.
     internal static void QuickStart() => QuickStart(false);
 
+    internal static bool TrainingNext; // the home screen's TRAINING: training mode once the pitch is there
+
     internal static void QuickStart(bool withFriends)
     {
         Arm(false);
@@ -86,6 +88,7 @@ internal static class LoadScreen
 
     internal static void Cancel()
     {
+        TrainingNext = false;
         if (Showing) go.SetActive(false);
         GameFade(false);
         Armed = false;
@@ -235,7 +238,13 @@ internal static class LoadScreen
             if (!Plugin.AutoMatch.Value) Done();
             else if (!joinMode)
             {
-                if (!started) { started = true; Ui.Safe(Match.Start); readyAt = now + 0.6f; }
+                if (!started)
+                {
+                    started = true;
+                    Ui.Safe(Match.Start);
+                    if (TrainingNext) { TrainingNext = false; Ui.Safe(Training.Start); }
+                    readyAt = now + 0.6f;
+                }
                 if ((Match.Exists && Match.Joined && now > readyAt) || since > 6f) Done();
             }
             else

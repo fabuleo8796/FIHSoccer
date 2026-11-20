@@ -22,6 +22,8 @@ internal static class Hud
     static RectTransform finalPanel, rematch;
     static TextMeshProUGUI waiting;
 
+    internal static bool Visible;
+
     static void Build()
     {
         if (built) return;
@@ -132,6 +134,7 @@ internal static class Hud
     internal static void Tick()
     {
         bool show = Match.Exists && (Match.Joined || NearPitch());
+        Visible = show;
         if (!show) { if (built) { boardGroup.alpha = 0f; bannerGroup.alpha = 0f; FinalPanel(); } return; }
         Build();
         FinalPanel();

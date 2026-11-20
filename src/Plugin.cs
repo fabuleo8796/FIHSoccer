@@ -18,12 +18,13 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.3.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.4.0";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
     internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds;
-    internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower;
+    internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower, PurplePower;
+    internal static ConfigEntry<int> TeamSize, CpuLevel;
     internal static ConfigEntry<string> SoccerWorld;
     internal static ConfigEntry<int> SoccerSlot;
 
@@ -37,7 +38,10 @@ public class Plugin : BasePlugin
         Fire = Config.Bind("Soccer", "FireEffects", true, "The ball catches fire when it flies fast.");
         FireSpeed = Config.Bind("Soccer", "FireSpeed", 16f, "Ball speed (m/s) where the fire starts.");
         KickPower = Config.Bind("Soccer", "KickPower", 1.25f, "How hard Flippy hits the ball (1 = plain bounce).");
-        FirePower = Config.Bind("Soccer", "FirePower", 1.3f, "How much harder a fire shot flies than a normal hit (1 = the same). A burning ball also drops slower, so it carries further.");
+        FirePower = Config.Bind("Soccer", "FirePower", 1.3f, "How much harder a fire shot flies than a normal hit (1 = the same). It also drops slower, so it carries further.");
+        PurplePower = Config.Bind("Soccer", "PurplePower", 1.75f, "How much harder a purple shot (a fire shot hit while you're in the air) flies than a normal hit.");
+        TeamSize = Config.Bind("Bots", "TeamSize", 2, "CPU players fill each team up to this many players: 0 = no bots, 1 = 1v1, 2 = 2v2, 3 = 3v3 (the host's setting counts).");
+        CpuLevel = Config.Bind("Bots", "Level", 1, "How good the CPU players are: 0 Easy, 1 Normal, 2 Hard, 3 Pro.");
         DoubleJumpPower = Config.Bind("Soccer", "DoubleJumpPower", 1f, "Strength of the double jump, compared with your normal jump (1 = the same).");
         Stadium = Config.Bind("Soccer", "Stadium", true, "The stadium and its crowd around the pitch (off: just the floating pitch).");
         CrowdSounds = Config.Bind("Soccer", "CrowdSounds", true, "The crowd's murmur, its oohs on fire shots and its roar on goals.");
