@@ -286,11 +286,11 @@ internal sealed class Crowd
     }
 
     /// Their team scored (0 red, 1 blue): that half of the stadium jumps and waves.
-    internal void Goal(int team, float _ = 0f)
+    internal void Goal(int team, float volume = 0.75f)
     {
         goalAt = Time.unscaledTime;
         goalTeam = team;
-        if (Plugin.CrowdSounds.Value) Sfx.Play("roar", 0.75f);
+        if (Plugin.CrowdSounds.Value) Sfx.Play("roar", volume);
     }
 
     /// A special shot: everyone gets up for a moment.

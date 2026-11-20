@@ -93,7 +93,7 @@ internal static class Match
         ScoreR = ScoreB = 0;
         Ball.Owner = Me;
         Join(Teams().red <= Teams().blue ? 0 : 1);
-        SetPhase(Phase.Kickoff, 3f);
+        SetPhase(Phase.Kickoff, LoadScreen.Showing ? 9999f : 3f); // behind the loading screen it waits for it to lift
         SendMatch();
         Plugin.Logger.LogInfo($"started match {Id} ({Minutes} min, {BallSizeNames[BallSizeIndex]} ball)");
     }
@@ -159,6 +159,11 @@ internal static class Match
     internal static void Kickoff()
     {
         if (!Exists || !IsHost || Phase == Phase.Over) return;
+        // a fresh start: nothing that happened behind the loading screen counts
+        ScoreR = ScoreB = 0;
+        LastScorer = -1;
+        TimeLeft = Minutes * 60f;
+        Hud.ClearFinal();
         ResetBall();
         if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
         SetPhase(Phase.Kickoff, 3f);

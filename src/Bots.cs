@@ -39,7 +39,19 @@ internal static class Bots
     internal static Mesh GemMesh;
     internal static Material[] GemMat = new Material[2];
     static bool ready, failed;
-    static float nextCompose, nextRoles;
+    static float nextCompose, nextRoles, liveSince;
+    static Phase lastPhase = Phase.Over;
+
+    /// After a kickoff the side that conceded (the people's side at the start) plays the ball first: the other side's
+    /// CPUs wait outside the centre circle until the ball has moved, or for 4 seconds.
+    static bool Waiting(int team)
+    {
+        if (Match.Phase != Phase.Live || Match.Now - liveSince > 4f) return false;
+        int kicks = Match.LastScorer >= 0 ? 1 - Match.LastScorer : Match.MyTeam;
+        if (team == kicks) return false;
+        var b = Match.Ball;
+        return b != null && b.Speed < 1f && Flat(b.Pos - Match.Center).Length() < 1.5f;
+    }
 
     internal static int Level => Math.Clamp(Plugin.CpuLevel.Value, 0, 3);
 
@@ -236,6 +248,7 @@ internal static class Bots
     {
         if (!Match.Exists || Match.Arena == null || Match.Ball == null) { if (All.Count > 0) Clear(); return; }
         float now = Match.Now, dt = Time.fixedDeltaTime;
+        if (Match.Phase != lastPhase) { if (Match.Phase == Phase.Live) liveSince = now; lastPhase = Match.Phase; }
         if (Match.IsHost)
         {
             if (now >= nextCompose) { nextCompose = now + 1f; Compose(); }
@@ -278,7 +291,13 @@ internal static class Bots
         }
         b.Happy = false; b.ArmsUp = false;
         int lv = Level;
-        if (now >= b.NextThink)
+        bool waiting = Waiting(b.Team);
+        if (waiting)
+        {
+            // outside the centre circle, on its own half
+            b.Target = C + new NV3(-att * 6.5f, 0f, (b.Index % 2 == 0 ? -1f : 1f) * (2f + 3f * b.Index));
+        }
+        else if (now >= b.NextThink)
         {
             b.NextThink = now + Think[lv] * (0.8f + 0.4f * R());
             Plan(b, now, att, ownGoal, oppGoal);
@@ -303,7 +322,15 @@ internal static class Bots
         b.Vy -= 20f * dt;
         b.Y += b.Vy * dt;
         if (b.Y <= 0f) { b.Y = 0f; b.Vy = 0f; }
-        TryKick(b, now, att, ownGoal, oppGoal);
+        if (!waiting) TryKick(b, now, att, ownGoal, oppGoal);
+    }
+
+    internal static string Describe()
+    {
+        if (All.Count == 0) return "no bots";
+        var sb = new System.Text.StringBuilder();
+        foreach (var b in All) sb.Append($"{(b.Team == 0 ? "red" : "blue")} {b.Index} role {b.Role} at {b.Pos - Match.Center} dressed {b.Dressed} npc {b.IsNpc}; ");
+        return sb.ToString();
     }
 
     static void Celebrate(CpuBot b, bool won, float dt)
@@ -568,6 +595,9 @@ internal sealed class CpuBot
     MeshRenderer bodyR, armsR;
     MeshFilter armsF;
     bool dressed;          // wearing Muddy (the game's own look) instead of the phone
+    bool npc;              // that look is the Muddy NPC itself (not only its skin)
+    internal bool Dressed => dressed;
+    internal bool IsNpc => npc;
     float nextDress, gemY = 2.05f;
     readonly List<GameObject> skin = new();
     internal readonly int Team, Index;
@@ -620,9 +650,17 @@ internal sealed class CpuBot
     /// Muddy's look from the game (GameSkins), Flippy's size; the phone parts go away. False while it isn't there.
     bool Dress()
     {
-        if (dressed || !GameSkins.Wanted) return dressed;
+        if (npc || !GameSkins.Wanted) return dressed;
         float h = Bots.FlippyHeight;
-        if (!GameSkins.Dress(model, h, skin)) return false;
+        if (NpcModel.Ready)
+        {
+            // the NPC itself: it replaces the skin if the bot was wearing that
+            foreach (var g in skin) if (g != null) Object.Destroy(g);
+            skin.Clear();
+            if (!NpcModel.Dress(model, h, skin)) return dressed;
+            npc = true;
+        }
+        else if (dressed || !GameSkins.Dress(model, h, skin)) return dressed;
         dressed = true;
         gemY = h + 0.55f;
         if (bodyR != null) { Object.Destroy(bodyR.gameObject); bodyR = null; }
@@ -704,7 +742,7 @@ internal sealed class CpuBot
         model.localRotation = Quaternion.Euler(lean, Yaw, 0f);
         gem.localPosition = Fx.V(0f, gemY + 0.08f * MathF.Sin(now * 3f + Index), 0f);
         gem.localRotation = Quaternion.Euler(0f, now * 120f % 360f, 0f);
-        if (!dressed && now > nextDress) { nextDress = now + 1f; Dress(); } // Muddy turned up after this bot was made
+        if (!npc && now > nextDress) { nextDress = now + 1f; Dress(); } // Muddy (or the NPC itself) turned up after this bot was made
         if (dressed)
         {
             // Muddy has no arms: celebrating is a happy spin while it jumps

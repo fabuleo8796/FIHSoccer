@@ -47,7 +47,7 @@ public class SoccerDriver : MonoBehaviour
         DebugCmd.Tick();
         if (Time.unscaledTime - started > 15f)
         {
-            try { GameSkins.Tick(); }
+            try { GameSkins.Tick(); NpcModel.Tick(); }
             catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("skins: " + e); } }
         }
         // Flippy Auras loads the same glow shader a few seconds after launch: wait, then reuse its copy (loading ours

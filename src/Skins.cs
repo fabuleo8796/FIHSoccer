@@ -155,8 +155,13 @@ internal static class GameSkins
             var b = p.Mesh.bounds;
             var c = p.M.MultiplyPoint3x4(b.center);
             var e = b.extents;
-            minZ = MathF.Min(minZ, c.z - e.z);
-            maxZ = MathF.Max(maxZ, c.z + e.z);
+            for (int k = 0; k < 8; k++)
+            {
+                var corner = new Vector3 { x = b.center.x + ((k & 1) == 0 ? -e.x : e.x), y = b.center.y + ((k & 2) == 0 ? -e.y : e.y), z = b.center.z + ((k & 4) == 0 ? -e.z : e.z) };
+                float z = p.M.MultiplyPoint3x4(corner).z;
+                minZ = MathF.Min(minZ, z);
+                maxZ = MathF.Max(maxZ, z);
+            }
             string mn = p.Mesh.name ?? "";
             if (mn.Contains("Screen")) screenY = c.y;
             else if (mn.Contains("Front") || mn.Contains("Player")) bodyY = c.y;

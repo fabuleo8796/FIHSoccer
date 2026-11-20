@@ -280,9 +280,9 @@ internal static class MenuScene
                 LastGoalAt = now;
                 float side = s == 0 ? 1f : -1f;
                 Effects.Goal(s, Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
-                Sfx.Play("cheer", 0.3f);
-                Sfx.Play("horn", 0.22f);
-                arena.Crowd?.Goal(s, now);
+                if (arena.Crowd == null) Sfx.Play("cheer", 0.3f);
+                Sfx.Play("horn", 0.18f);
+                arena.Crowd?.Goal(s, 0.32f);
                 goalUntil = now + 3.2f;
             }
             else if (arena.Lost(b)) Reset(now);

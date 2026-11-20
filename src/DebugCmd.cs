@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using BepInEx;
 using UnityEngine;
+using Object = UnityEngine.Object;
 using NV3 = System.Numerics.Vector3;
 
 namespace FIHSoccer;
@@ -100,8 +101,40 @@ internal static class DebugCmd
             case "leave": Match.Leave(); return "left";
             case "back": Match.BackToPitch(); return "back";
             case "quit": Application.Quit(); return "quitting";
+            case "bots": return Bots.Describe();
+            case "npcs": return NpcModel.List();
+            case "npcparts": return NpcModel.Parts();
+            case "view": return View(arg);
         }
         return "unknown command";
+    }
+
+    static GameObject viewGo;
+
+    /// A test camera over the screen: "view x y z tx ty tz" (metres from the pitch's centre, or the home world's), from
+    /// a point looking at a point; "view off" removes it.
+    static string View(string arg)
+    {
+        if (arg == "off" || arg.Length == 0) { if (viewGo != null) Object.Destroy(viewGo); viewGo = null; return "view off"; }
+        var n = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (n.Length < 6) return "view x y z tx ty tz";
+        float F(int i) => float.Parse(n[i], System.Globalization.CultureInfo.InvariantCulture);
+        var c = Match.Exists ? Match.Center : MenuScene.Center;
+        if (viewGo == null)
+        {
+            viewGo = new GameObject("FIHSoccer test view");
+            Object.DontDestroyOnLoad(viewGo);
+            var cam = viewGo.AddComponent<Camera>();
+            cam.depth = 100f;
+            cam.fieldOfView = 50f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 1500f;
+        }
+        var at = c + new NV3(F(0), F(1), F(2));
+        var to = c + new NV3(F(3), F(4), F(5));
+        viewGo.transform.position = Fx.V(at);
+        viewGo.transform.rotation = Quaternion.LookRotation(Fx.V(to - at), Vector3.up);
+        return $"view at {at}";
     }
 
     static string State()

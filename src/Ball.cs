@@ -436,13 +436,13 @@ internal sealed class Ball
             var (hot, cool) = Colors(kind);
             var back = speed > 0.01f ? -Vel / speed : NV3.Zero;
             var rnd = new System.Random((int)(now * 1000));
-            int count = 2 + (int)(heat * 4f);
+            int count = 1 + (int)(heat * 3f);
             for (int i = 0; i < count; i++)
             {
                 float t = (float)rnd.NextDouble();
                 var at = prevPos + (p - prevPos) * t; // fill the gap between frames: a solid trail
                 var jitter = new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * Radius;
-                fire.Spawn(at + jitter, back * (2f + 4f * heat) + new NV3(0, 1.5f, 0), 0.25f + 0.25f * heat, Radius * (1.0f + 0.8f * heat), hot, cool, Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
+                fire.Spawn(at + jitter * 0.6f, back * (2f + 3f * heat) + new NV3(0, 1.2f, 0), 0.18f + 0.17f * heat, Radius * (0.7f + 0.45f * heat), hot, cool, Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
             }
             if (now - lastEmit > 0.05f)
             {
