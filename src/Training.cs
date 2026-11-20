@@ -221,7 +221,7 @@ internal static class Training
         if (finished)
         {
             // you keep control (nothing is paused): a match against the CPU starts after a short countdown, unless
-            // the soccer menu (Insert) is open, where you can train again or leave instead
+            // the soccer menu is open, where you can train again or leave instead
             int left = (int)MathF.Ceiling(8f - (now - finishAt));
             if (Menu.IsOpen) finishAt += Time.unscaledDeltaTime;
             else if (left <= 0) { Stop(); Match.Restart(); return; }

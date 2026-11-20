@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 
 namespace FIHSoccer;
 
-/// The soccer menu (Insert): start a match (length, ball size), join a team, back to the pitch, reset the ball, leave or
+/// The soccer menu (X by default): start a match (length, ball size), join a team, back to the pitch, reset the ball, leave or
 /// end the match, the double jump and fire switches, and who's playing. Glass panel on the left, Geist, accent green.
 internal static class Menu
 {

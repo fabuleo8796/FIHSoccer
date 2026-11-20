@@ -33,7 +33,7 @@ internal static class LoadScreen
         "A fast flip into the ball is a fire shot.",
         "Everyone in your lobby with FIH Soccer can join the match.",
         "The nets catch the ball: aim for the back of the goal.",
-        "Insert opens the soccer menu: teams, ball size, match length.",
+        "KEY opens the soccer menu: teams, ball size, match length.",
     };
 
     internal static void Arm(bool join)
@@ -75,7 +75,7 @@ internal static class LoadScreen
             began = Time.unscaledTime;
             started = false;
             playerSeenAt = doneAt = readyAt = -1f;
-            tip.text = "<color=#3DFF7A>TIP</color>   " + tips[new System.Random().Next(tips.Length)].Replace("Insert", Ui.KeyName(Plugin.MenuKey.Value));
+            tip.text = "<color=#3DFF7A>TIP</color>   " + tips[new System.Random().Next(tips.Length)].Replace("KEY", Ui.KeyName(Plugin.MenuKey.Value));
             Plugin.Logger.LogInfo("loading the pitch" + (joinMode ? " (joining)" : ""));
         }
         catch (Exception e)

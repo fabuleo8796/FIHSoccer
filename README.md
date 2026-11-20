@@ -19,7 +19,7 @@ A soccer mod for **Flipping is Hard**: a pitch up in the sky, a real ball you hi
 - **Double jump.** Press Space again in the air, once per jump. It's a strong fresh jump (at least 9.5 m/s up) that keeps all your speed, and goes the way Flippy points: straight up when he's upright, more forward when he leans. It only works on the pitch.
 - **Matches.** Red against blue, with a kickoff countdown, goals, a "GOAL!" banner and the final result. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes (Normal, Big, Mega).
 - **Multiplayer.** Everyone in your Steam lobby who has FIH Soccer gets the match. It runs on its own Steam peer-to-peer channel, completely separate from the game's own netcode.
-- **Its own menu.** Press **Insert** to start a match, join a team, go back to the pitch, reset the ball, end the match, turn the switches on or off, and see who's playing.
+- **Its own menu.** Press **X** to start a match, join a team, go back to the pitch, reset the ball, end the match, turn the switches on or off, and see who's playing.
 
 ## Install
 
@@ -31,7 +31,7 @@ These live in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Keys / Menu | Insert | Opens and closes the soccer menu |
+| Keys / Menu | X | Opens and closes the soccer menu |
 | Soccer / DoubleJump | true | The double jump on the pitch |
 | Soccer / FireEffects | true | Fire on fast balls |
 | Soccer / FireSpeed | 16 | The ball speed (m/s) where the fire starts |

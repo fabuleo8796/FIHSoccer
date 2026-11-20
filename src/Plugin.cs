@@ -14,11 +14,11 @@ namespace FIHSoccer;
 /// FIH Soccer for Flipping is Hard: a soccer pitch in the sky, a ball you hit with Flippy (the harder you hit it, the
 /// faster it flies, and a fast ball catches fire), a double jump on the pitch, goals, a scoreboard and a match clock,
 /// for you alone or for everyone in the lobby who has the mod (Steam peer-to-peer, outside the game's netcode).
-/// Insert opens the soccer menu.
+/// X opens the soccer menu.
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.1";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
@@ -33,7 +33,14 @@ public class Plugin : BasePlugin
         Logger = Log;
         Folder = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         if (string.IsNullOrEmpty(Folder)) Folder = Path.Combine(Paths.PluginPath, "FIHSoccer");
-        MenuKey = Config.Bind("Keys", "Menu", Key.Insert, "Opens and closes the soccer menu (Insert: F1-F11 are taken by your other mods).");
+        MenuKey = Config.Bind("Keys", "Menu", Key.X, "Opens and closes the soccer menu (X: free in the game and in the other FIH mods).");
+        // 0.7.1 moved the menu from Insert (which plenty of keyboards don't have) to X: old settings follow once
+        var keyVersion = Config.Bind("Internal", "KeyVersion", 0, "Which default keys this file was written with. Not a setting; leave it alone.");
+        if (keyVersion.Value < 1)
+        {
+            if (MenuKey.Value == Key.Insert) MenuKey.Value = Key.X;
+            keyVersion.Value = 1;
+        }
         DoubleJump = Config.Bind("Soccer", "DoubleJump", true, "A second jump in the air while you're on the pitch (Space again).");
         Fire = Config.Bind("Soccer", "FireEffects", true, "The ball catches fire when it flies fast.");
         FireSpeed = Config.Bind("Soccer", "FireSpeed", 16f, "Ball speed (m/s) where the fire starts.");
