@@ -262,9 +262,9 @@ internal static class Match
     /// The final whistle: the result shows for a few seconds, then the pitch goes away.
     static void Over()
     {
-        // the full-time screen (REMATCH / LEAVE), then the pitch goes away; the others wait a little longer than the
-        // host, so a rematch pressed at the last moment still reaches them
-        SetPhase(Phase.Over, IsHost ? 30f : 38f);
+        // the full-time screen (REMATCH / LOBBY): everyone stays at the stadium until the host's rematch, or until
+        // they choose to go back to the world (the soccer menu)
+        SetPhase(Phase.Over, 99999f);
         Sfx.Play("whistlelong", 0.9f);
         Ball?.Freeze(true);
         Hud.Final(ScoreR, ScoreB);
@@ -420,7 +420,7 @@ internal static class Match
         if (!IsHost && now - lastHostMsg > 8f)
         {
             lastHostMsg = now + 100f;
-            if (Phase == Phase.Over) { Cleanup(true); return; } // the host closed the full-time screen
+            if (Phase == Phase.Over) { Ui.Toast("The host closed the match"); Cleanup(true); return; }
             Ui.Toast("The match host left: match over");
             Over();
         }
@@ -551,13 +551,14 @@ internal static class Match
                 int minutes = r.ReadByte(), size = r.ReadByte();
                 float left = r.ReadSingle(); int sr = r.ReadInt32(), sb = r.ReadInt32();
                 var phase = (Phase)r.ReadByte(); float phaseLeft = r.ReadSingle();
+                bool fresh = false;
                 if (!Exists || id != Id)
                 {
                     if (id == closedId) return; // we left that one when it ended
                     if (Exists && Joined && IsHost) return; // we host our own match: keep it
                     if (Exists) Cleanup(true);
                     Create(id, host, c, minutes, size);
-                    Ui.Toast($"⚽ {Net.Name(host)} started a soccer match! {Ui.KeyName(Plugin.MenuKey.Value)} to join");
+                    fresh = true;
                 }
                 lastHostMsg = now;
                 Minutes = minutes;
@@ -567,6 +568,17 @@ internal static class Match
                 {
                     if (phase == Phase.Over) Over();
                     else SetPhase(phase, phase == Phase.Live ? 99999f : phaseLeft);
+                }
+                if (fresh)
+                {
+                    if (!Joined && phase != Phase.Over && AutoJoin(host))
+                    {
+                        var (tr, tb) = Teams();
+                        Join(tr <= tb ? 0 : 1);
+                        Menu.Close();
+                        Ui.Toast($"⚽ {Net.Name(host)} started the match: you're in!");
+                    }
+                    else Ui.Toast($"⚽ {Net.Name(host)} started a soccer match! {Ui.KeyName(Plugin.MenuKey.Value)} to join");
                 }
                 Notify();
                 break;
@@ -618,6 +630,10 @@ internal static class Match
             }
         }
     }
+
+    /// The lobby host's match (or one we joined them for, from JOIN FRIENDS): their START puts us straight in.
+    static bool AutoJoin(ulong host) =>
+        host != Me && EHS.PlayerRef.LocalPlayer != null && (Friends.AutoJoinHost || (lobby != 0 && Net.LobbyOwner(lobby) == host));
 
     /// Modded players in the lobby with their team, for the menu and the markers.
     internal static IEnumerable<(string name, int team, bool joined, int owner)> Players()

@@ -203,19 +203,71 @@ internal static class MenuHook
         {
             var sgm = manager != null ? manager.saveSlotManager : null;
             if (sgm == null) return false;
-            int index = -1;
-            if (friends)
-            {
-                index = EHS.StartGameManager.MULTIPLAYER_SLOT_INDEX;
-                try { var slot = sgm.multiplayerSlot; if (slot != null) index = slot.SlotIndex; } catch { }
-            }
-            else index = SoccerSave(sgm);
+            if (friends) return SelectMultiplayer(sgm);
+            int index = SoccerSave(sgm);
             if (index < 0) { Plugin.Logger.LogWarning("quick play: no save for soccer (no empty slot)"); return false; }
             bool ok = sgm.TrySelectSlot(index);
-            Plugin.Logger.LogInfo($"quick play: {(friends ? "multiplayer save" : "soccer save")} (slot {index}) selected: {ok}");
+            Plugin.Logger.LogInfo($"quick play: soccer save (slot {index}) selected: {ok}");
             return ok;
         }
         catch (Exception e) { Plugin.Logger.LogWarning("quick play, save: " + e.Message); return false; }
+    }
+
+    /// HOST A MATCH: the multiplayer save, which hosts a Steam lobby. TrySelectSlot refuses that one (0.7.1 never
+    /// hosted a thing), so it's picked the way a click does, and the lobby is made one friends can join, so they
+    /// find it under JOIN FRIENDS.
+    static bool SelectMultiplayer(EHS.StartGameManager sgm)
+    {
+        var slot = sgm.multiplayerSlot;
+        if (slot == null) { Plugin.Logger.LogWarning("quick play: no multiplayer save"); return false; }
+        slot.OnClick();
+        bool ok = MultiplayerPicked(sgm, slot);
+        if (!ok)
+        {
+            try { sgm.HandleSlotSelection(slot.Data); } catch (Exception e) { Plugin.Logger.LogWarning("multiplayer save: " + e.Message); }
+            ok = MultiplayerPicked(sgm, slot);
+        }
+        Plugin.Logger.LogInfo($"quick play: multiplayer save selected: {ok}");
+        FriendsCanJoin(sgm);
+        return true;
+    }
+
+    static bool MultiplayerPicked(EHS.StartGameManager sgm, EHS.SaveSlotButton slot)
+    {
+        try
+        {
+            var a = sgm.activeSlotData;
+            var d = slot.Data;
+            return a != null && d != null && a.Pointer == d.Pointer;
+        }
+        catch { return false; }
+    }
+
+    /// The lobby type: a private (invite only) lobby can't be found by friends, so that one becomes friends only.
+    static void FriendsCanJoin(EHS.StartGameManager sgm)
+    {
+        try
+        {
+            var dd = sgm.steamLobbyTypeDropdown;
+            if (dd == null) return;
+            var names = new List<string>();
+            int friendsIndex = -1;
+            var options = dd.options;
+            for (int i = 0; options != null && i < options.Count; i++)
+            {
+                string t = options[i] != null && options[i].text != null ? options[i].text : "";
+                names.Add(t);
+                if (friendsIndex < 0 && t.ToLowerInvariant().Contains("friend")) friendsIndex = i;
+            }
+            string now = dd.value >= 0 && dd.value < names.Count ? names[dd.value].ToLowerInvariant() : "";
+            Plugin.Logger.LogInfo($"lobby type: {string.Join(" / ", names)} (now {now})");
+            if (friendsIndex >= 0 && (now.Contains("private") || now.Contains("invite") || now.Contains("offline") || now.Contains("solo")))
+            {
+                dd.value = friendsIndex;
+                Plugin.Logger.LogInfo("lobby type: friends can join");
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("lobby type: " + e.Message); }
     }
 
     static int SoccerSave(EHS.StartGameManager sgm)

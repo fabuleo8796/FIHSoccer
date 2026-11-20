@@ -17,10 +17,10 @@ internal static class Hud
     static TextMeshProUGUI red, blue, clock, banner, sub;
     static RectTransform bannerRt;
     static float bannerUntil, bannerStart, countdownEnd;
-    static bool built, finalPaused;
+    static bool built, finalPaused, finalDismissed;
     static int lastCount = -1;
     static RectTransform finalPanel, rematch;
-    static TextMeshProUGUI waiting;
+    static TextMeshProUGUI waiting, leaveLabel;
 
     internal static bool Visible;
 
@@ -73,8 +73,9 @@ internal static class Hud
         waiting = Ui.Label(finalPanel, "Waiting for the host…", Ui.medium, 20f, Ui.Dim, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center);
         var leave = Ui.At(finalPanel, "Leave", 280f, 0f, 260f, 64f);
         var lb2 = Ui.Fill(leave, Ui.rounded, Fx.C(0.06f, 0.07f, 0.1f, 0.85f), true);
-        Ui.Label(leave, "LEAVE", Ui.semiBold, 24f, Color.white, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center).characterSpacing = 4f;
-        Ui.Click(leave.gameObject, lb2, Match.Leave);
+        leaveLabel = Ui.Label(leave, "LOBBY", Ui.semiBold, 24f, Color.white, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center);
+        leaveLabel.characterSpacing = 4f;
+        Ui.Click(leave.gameObject, lb2, () => { finalDismissed = true; Menu.Open(); }); // stays at the stadium: the menu has the way back
         finalPanel.gameObject.SetActive(false);
     }
 
@@ -87,8 +88,12 @@ internal static class Hud
     /// The full-time buttons need the mouse: free the cursor and pause the game's controls while they're up.
     static void FinalPanel()
     {
-        bool show = Match.Exists && Match.Joined && Match.Phase == Phase.Over;
-        if (finalPanel.gameObject.activeSelf != show) finalPanel.gameObject.SetActive(show);
+        bool show = Match.Exists && Match.Joined && Match.Phase == Phase.Over && !finalDismissed && !Menu.IsOpen;
+        if (finalPanel.gameObject.activeSelf != show)
+        {
+            finalPanel.gameObject.SetActive(show);
+            if (show) leaveLabel.text = Net.CurrentLobby() != 0 ? "LOBBY" : "MENU";
+        }
         if (show)
         {
             rematch.gameObject.SetActive(Match.IsHost);
@@ -127,6 +132,7 @@ internal static class Hud
 
     internal static void Final(int r, int b)
     {
+        finalDismissed = false;
         string who = r == b ? "DRAW" : r > b ? "RED WINS" : "BLUE WINS";
         Show(who, $"{r}  -  {b}", r == b ? Color.white : r > b ? Arena.Red : Arena.Blue, 30f);
     }

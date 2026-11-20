@@ -40,7 +40,7 @@ internal static class HomeUI
     static Image goalBack;
     static CanvasGroup goalGroup;
 
-    internal static bool PanelOpen => panelOpen;
+    internal static bool PanelOpen => panelOpen || friendsOpen;
 
     // ---------------------------------------------------------------- show and hide
 
@@ -62,6 +62,7 @@ internal static class HomeUI
         uiGo.SetActive(false);
         switchGo.SetActive(false);
         ClosePanel();
+        CloseFriends();
     }
 
     /// home: our menu column on screen (the game's home panel is the active one); background: the 3D world behind;
@@ -76,7 +77,7 @@ internal static class HomeUI
             homeOn = home;
             uiGo.SetActive(home);
             if (home) { shownAt = -1f; Refresh(); }
-            else ClosePanel();
+            else { ClosePanel(); CloseFriends(); }
         }
     }
 
@@ -205,9 +206,9 @@ internal static class HomeUI
             y += 70f;
             delay += 0.06f;
         }
-        Row("PLAY WITH FRIENDS", "HOST", () => LoadScreen.QuickStart(true));
+        Row("HOST A MATCH", "WAIT FOR FRIENDS", () => LoadScreen.QuickStart(true));
+        Row("JOIN FRIENDS", "WHO'S PLAYING", OpenFriends);
         Row("TRAINING", "THE BASICS", () => { LoadScreen.QuickStart(); LoadScreen.TrainingNext = true; });
-        Row("JOIN A LOBBY", "FRIENDS", () => { LoadScreen.Arm(true); MenuHook.PressJoin(); });
         if (MenuHook.Customize != null) Row("CUSTOMIZE", "SKINS", () => MenuHook.Press(MenuHook.Customize));
         if (MenuHook.Settings != null) Row("SETTINGS", "GAME", () => MenuHook.Press(MenuHook.Settings));
         Row("SOCCER SETTINGS", "MATCH · BOTS", OpenPanel, true);
@@ -293,6 +294,7 @@ internal static class HomeUI
         }
 
         BuildPanel();
+        BuildFriends();
 
         // the classic menu's way back
         MakeCanvas("FIHSoccer Home Switch", 32005, out switchGo);
@@ -394,6 +396,120 @@ internal static class HomeUI
         if (panel != null) panel.gameObject.SetActive(false);
     }
 
+    // ---------------------------------------------------------------- JOIN FRIENDS
+
+    static RectTransform friendsPanel, friendsList;
+    static CanvasGroup friendsGroup;
+    static bool friendsOpen, scanFailed;
+    static float friendsAt, nextScan;
+    static string friendsSig = "";
+
+    /// The Steam friends playing with FIH Soccer, each with JOIN when they're in a lobby (live: scanned every 2 s).
+    static void BuildFriends()
+    {
+        friendsPanel = Ui.Node(uiRoot, "Join friends");
+        Ui.Anchor(friendsPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(120f, 0f), new Vector2(760f, 800f));
+        Ui.Fill(friendsPanel, Ui.rounded, Fx.C(0.03f, 0.055f, 0.1f, 0.95f), true);
+        friendsGroup = friendsPanel.gameObject.AddComponent<CanvasGroup>();
+        var h = Ui.Label(friendsPanel, "<color=#3DFF7A>JOIN</color> FRIENDS", Ui.semiBold, 34f, Color.white, 40f, 28f, 480f, 50f);
+        h.richText = true;
+        Ui.Label(friendsPanel, "ESC closes", Ui.medium, 16f, Ui.Dim, 0f, 34f, 720f, 40f, TextAlignmentOptions.MidlineRight);
+        Ui.Label(friendsPanel, "Your Steam friends playing Flipping is Hard with FIH Soccer. Updates by itself.", Ui.medium, 17f, Ui.Dim, 40f, 84f, 680f, 28f);
+        friendsList = Ui.At(friendsPanel, "List", 40f, 128f, 680f, 540f);
+        PanelButton(friendsPanel, "PUBLIC LOBBIES", 40f, 704f, 330f, 64f, Fx.C(1f, 1f, 1f, 0.12f), Color.white,
+            () => { CloseFriends(); LoadScreen.Arm(true); MenuHook.PressJoin(); });
+        PanelButton(friendsPanel, "HOST A MATCH", 390f, 704f, 330f, 64f, Ui.Accent, Ui.AccentText, () => { CloseFriends(); LoadScreen.QuickStart(true); });
+        friendsPanel.gameObject.SetActive(false);
+    }
+
+    static void PanelButton(RectTransform parent, string text, float x, float y, float w, float h, Color back, Color ink, Action click)
+    {
+        var b = Ui.At(parent, text, x, y, w, h);
+        var bg = Ui.Fill(b, Ui.rounded, back, true);
+        Ui.Label(b, text, Ui.semiBold, 20f, ink, 0f, 0f, w, h, TextAlignmentOptions.Center).characterSpacing = 3f;
+        Ui.Click(b.gameObject, bg, click);
+    }
+
+    static void FillFriends()
+    {
+        for (int i = friendsList.childCount - 1; i >= 0; i--) Object.Destroy(friendsList.GetChild(i).gameObject);
+        float y = 0f;
+        int shown = 0;
+        foreach (var f in Friends.List)
+        {
+            if (shown++ >= 5) break;
+            var row = Ui.At(friendsList, "Friend", 0f, y, 680f, 90f);
+            Ui.Fill(row, Ui.rounded, Fx.C(1f, 1f, 1f, f.Lobby != 0 ? 0.1f : 0.05f));
+            var av = Ui.At(row, "Avatar", 18f, 17f, 56f, 56f);
+            Ui.Fill(av, Ui.circle, f.SoccerLobby ? Ui.Accent : Fx.C(1f, 1f, 1f, 0.22f));
+            string initial = f.Name.Length > 0 ? f.Name.Substring(0, 1).ToUpperInvariant() : "?";
+            Ui.Label(av, initial, Ui.semiBold, 26f, f.SoccerLobby ? Ui.AccentText : Color.white, 0f, 0f, 56f, 56f, TextAlignmentOptions.Center);
+            Ui.Label(row, f.Name, Ui.semiBold, 24f, Color.white, 92f, 14f, 410f, 34f).overflowMode = TextOverflowModes.Ellipsis;
+            Ui.Label(row, Friends.Status(f), Ui.medium, 16f, f.Hosting ? Ui.Accent : Ui.Dim, 92f, 50f, 420f, 26f).overflowMode = TextOverflowModes.Ellipsis;
+            if (f.Lobby != 0)
+            {
+                var b = Ui.At(row, "Join " + f.Name, 522f, 21f, 140f, 48f);
+                var bb = Ui.Fill(b, Ui.rounded, Ui.Accent, true);
+                Ui.Label(b, "JOIN", Ui.semiBold, 22f, Ui.AccentText, 0f, 0f, 140f, 48f, TextAlignmentOptions.Center).characterSpacing = 3f;
+                ulong lobby = f.Lobby;
+                string name = f.Name;
+                Ui.Click(b.gameObject, bb, () => { CloseFriends(); Friends.Join(lobby, name); });
+            }
+            else Ui.Label(row, "NOT HOSTING", Ui.semiBold, 14f, Ui.Dim, 0f, 0f, 660f, 90f, TextAlignmentOptions.MidlineRight).characterSpacing = 4f;
+            y += 100f;
+        }
+        if (Friends.List.Count == 0)
+        {
+            Ui.Label(friendsList, Net.Ready() ? "No friends with FIH Soccer online right now" : "Waiting for Steam…", Ui.semiBold, 24f, Ui.Ink, 0f, 170f, 680f, 40f, TextAlignmentOptions.Center);
+            var l = Ui.Label(friendsList, "When a friend presses HOST A MATCH, they show up here with a JOIN button. Or host one yourself and invite them.", Ui.medium, 18f, Ui.Dim, 60f, 218f, 560f, 60f, TextAlignmentOptions.Center);
+            l.enableWordWrapping = true;
+        }
+        if (Friends.OthersWithoutMod > 0)
+        {
+            string more = Friends.OthersWithoutMod == 1 ? "1 more friend is" : $"{Friends.OthersWithoutMod} more friends are";
+            Ui.Label(friendsList, $"{more} playing without the mod: send them FIH Soccer to play together.", Ui.medium, 15f, Ui.Dim, 0f, 508f, 680f, 28f, TextAlignmentOptions.Center);
+        }
+    }
+
+    static void OpenFriends()
+    {
+        ClosePanel();
+        friendsOpen = true;
+        friendsAt = -1f;
+        nextScan = 0f;
+        friendsSig = "-";
+        friendsPanel.gameObject.SetActive(true);
+        friendsPanel.SetAsLastSibling();
+    }
+
+    static void CloseFriends()
+    {
+        friendsOpen = false;
+        if (friendsPanel != null) friendsPanel.gameObject.SetActive(false);
+    }
+
+    static void TickFriends(float now)
+    {
+        if (friendsAt < 0f) friendsAt = now;
+        float p = Mathf.Clamp01((now - friendsAt) / 0.25f);
+        float pe = 1f - (1f - p) * (1f - p);
+        friendsGroup.alpha = pe;
+        friendsPanel.localScale = Vector3.one * (0.96f + 0.04f * pe);
+        if (now >= nextScan)
+        {
+            nextScan = now + 2f;
+            try
+            {
+                Friends.Scan();
+                string sig = Friends.Signature();
+                if (sig != friendsSig) { friendsSig = sig; FillFriends(); }
+            }
+            catch (Exception e) { if (!scanFailed) { scanFailed = true; Plugin.Logger.LogWarning("join friends: " + e); } }
+        }
+        var kb = Keyboard.current;
+        if (kb != null && kb.escapeKey.wasPressedThisFrame) CloseFriends();
+    }
+
     // ---------------------------------------------------------------- every frame
 
     static void Refresh()
@@ -440,7 +556,7 @@ internal static class HomeUI
             if (t > 2.5f) k = 1f;
             float e = 1f - (1f - k) * (1f - k) * (1f - k);
             it.Group.alpha = e;
-            bool hover = it.Button && !panelOpen && mx >= it.X && mx <= it.X + it.W && my >= it.Y && my <= it.Y + it.H;
+            bool hover = it.Button && !PanelOpen && mx >= it.X && mx <= it.X + it.W && my >= it.Y && my <= it.Y + it.H;
             if (hover && !it.WasHover && t > 0.8f) Sfx.Play("hover", 0.45f);
             it.WasHover = hover;
             it.Off += ((hover ? 14f : 0f) - it.Off) * Math.Min(1f, dt * 14f);
@@ -470,5 +586,6 @@ internal static class HomeUI
             var kb = Keyboard.current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame) ClosePanel();
         }
+        if (friendsOpen) TickFriends(now);
     }
 }

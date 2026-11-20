@@ -18,7 +18,7 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.1";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.7.2";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
@@ -58,7 +58,13 @@ public class Plugin : BasePlugin
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
         AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");
         QuickPlay = Config.Bind("Home", "QuickPlay", true, "PLAY goes straight to the pitch on the multiplayer save (it hosts a lobby your friends can join; your own runs are never touched). Off: the game's save list.");
-        SoundVolume = Config.Bind("Soccer", "SoundVolume", 0.8f, "Volume of the soccer sounds (0 = off).");
+        SoundVolume = Config.Bind("Soccer", "SoundVolume", 0.45f, "Volume of the soccer sounds (0 = off).");
+        if (keyVersion.Value < 2)
+        {
+            // 0.7.2: quieter by default; the old default (0.8) follows once
+            if (MathF.Abs(SoundVolume.Value - 0.8f) < 0.01f) SoundVolume.Value = 0.45f;
+            keyVersion.Value = 2;
+        }
         SoccerWorld = Config.Bind("Home", "SoccerSave", "", "The save PLAY uses (its world id; made the first time in an empty slot, so your runs are never touched). Empty: pick one next time.");
         SoccerSlot = Config.Bind("Home", "SoccerSlotPending", -1, "Internal: the empty slot the soccer save was started in, until its world id is known.");
         DebugCommands = Config.Bind("Debug", "Commands", false, "For testing: run commands from BepInEx/FIHSoccer_cmd.txt (and log every sound). Leave off.");

@@ -31,7 +31,8 @@ internal static class LoadScreen
         "Hit the ball harder to set it on fire.",
         "Space in the air for a double jump on the pitch.",
         "A fast flip into the ball is a fire shot.",
-        "Everyone in your lobby with FIH Soccer can join the match.",
+        "HOST A MATCH, invite friends, then press START when everyone's in.",
+        "JOIN FRIENDS shows the friends playing with FIH Soccer.",
         "The nets catch the ball: aim for the back of the goal.",
         "KEY opens the soccer menu: teams, ball size, match length.",
     };
@@ -40,6 +41,7 @@ internal static class LoadScreen
     {
         Armed = true;
         joinMode = join;
+        friends = false;
     }
 
     internal static bool Showing => go != null && go.activeSelf;
@@ -54,9 +56,9 @@ internal static class LoadScreen
     internal static void QuickStart(bool withFriends)
     {
         Arm(false);
+        friends = withFriends;
         if (!Plugin.QuickPlay.Value) { MenuHook.PressPlay(); return; }
         quick = true;
-        friends = withFriends;
         quickStep = 0;
         Begin();
     }
@@ -235,8 +237,22 @@ internal static class LoadScreen
         if (playerSeenAt > 0f && now - playerSeenAt > 1.2f && (!GameFading || now - playerSeenAt > 15f))
         {
             float since = now - playerSeenAt;
-            if (!Plugin.AutoMatch.Value) Done();
-            else if (!joinMode)
+            if (joinMode)
+            {
+                // into a friend's world: their match if it's on, else their lobby screen until they press START
+                if (Match.Exists && !Match.Joined) { var (r, b) = Match.Teams(); Ui.Safe(() => Match.Join(r <= b ? 0 : 1)); readyAt = now + 0.6f; }
+                if (Match.Joined && now > readyAt) Done();
+                else if (!Match.Exists && since > 5f) { Done(); if (Net.CurrentLobby() != 0) Ui.Safe(Menu.Open); }
+                else if (since > 9f) Done();
+            }
+            else if (friends)
+            {
+                // hosting: the world is the lobby, and the match starts when the host presses START
+                Done();
+                Ui.Safe(Menu.Open);
+            }
+            else if (!Plugin.AutoMatch.Value) Done();
+            else
             {
                 if (!started)
                 {
@@ -246,11 +262,6 @@ internal static class LoadScreen
                     readyAt = now + 0.6f;
                 }
                 if ((Match.Exists && Match.Joined && now > readyAt) || since > 6f) Done();
-            }
-            else
-            {
-                if (Match.Exists && !Match.Joined) { var (r, b) = Match.Teams(); Ui.Safe(() => Match.Join(r <= b ? 0 : 1)); readyAt = now + 0.6f; }
-                if ((Match.Joined && now > readyAt) || since > 9f) Done();
             }
         }
         if (t > 40f) Done();

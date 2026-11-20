@@ -26,6 +26,90 @@ internal static unsafe class Net
     [DllImport(Lib)] static extern ulong SteamAPI_ISteamUser_GetSteamID(IntPtr self);
     [DllImport(Lib)] static extern IntPtr SteamAPI_SteamFriends_v017();
     [DllImport(Lib)] static extern IntPtr SteamAPI_ISteamFriends_GetFriendPersonaName(IntPtr self, ulong id);
+    [DllImport(Lib)] static extern int SteamAPI_ISteamFriends_GetFriendCount(IntPtr self, int flags);
+    [DllImport(Lib)] static extern void SteamAPI_ISteamFriends_RequestFriendRichPresence(IntPtr self, ulong id);
+    [DllImport(Lib)] static extern ulong SteamAPI_ISteamFriends_GetFriendByIndex(IntPtr self, int index, int flags);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamFriends_GetFriendGamePlayed(IntPtr self, ulong id, GameInfo* info);
+    [DllImport(Lib)] static extern IntPtr SteamAPI_ISteamFriends_GetFriendRichPresence(IntPtr self, ulong id, byte* key);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamFriends_SetRichPresence(IntPtr self, byte* key, byte* value);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamMatchmaking_RequestLobbyData(IntPtr self, ulong lobby);
+    [DllImport(Lib)] static extern IntPtr SteamAPI_ISteamMatchmaking_GetLobbyData(IntPtr self, ulong lobby, byte* key);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamMatchmaking_SetLobbyData(IntPtr self, ulong lobby, byte* key, byte* value);
+    [DllImport(Lib)] static extern ulong SteamAPI_ISteamMatchmaking_GetLobbyOwner(IntPtr self, ulong lobby);
+
+    /// FriendGameInfo_t: the game a friend is in, and its lobby.
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    struct GameInfo
+    {
+        [FieldOffset(0)] public ulong Game;
+        [FieldOffset(16)] public ulong Lobby;
+    }
+
+    static byte[] Utf8(string s) => System.Text.Encoding.UTF8.GetBytes((s ?? "") + "\0");
+    static string Str(IntPtr p) => p != IntPtr.Zero ? Marshal.PtrToStringUTF8(p) ?? "" : "";
+
+    /// Friends in this game right now (Steam's "immediate" friends), with the lobby each is in (0: none).
+    internal static List<(ulong id, ulong lobby)> FriendsInGame(ulong app)
+    {
+        var list = new List<(ulong, ulong)>();
+        if (friends == IntPtr.Zero) return list;
+        try
+        {
+            int n = SteamAPI_ISteamFriends_GetFriendCount(friends, 4);
+            for (int i = 0; i < n && i < 500; i++)
+            {
+                ulong id = SteamAPI_ISteamFriends_GetFriendByIndex(friends, i, 4);
+                GameInfo g;
+                if (id == 0 || !SteamAPI_ISteamFriends_GetFriendGamePlayed(friends, id, &g)) continue;
+                if ((g.Game & 0xFFFFFF) != app) continue; // CGameID: the app id is the low 24 bits
+                list.Add((id, g.Lobby));
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("friends: " + e.Message); }
+        return list;
+    }
+
+    internal static string FriendRichPresence(ulong id, string key)
+    {
+        if (friends == IntPtr.Zero) return "";
+        fixed (byte* k = Utf8(key)) return Str(SteamAPI_ISteamFriends_GetFriendRichPresence(friends, id, k));
+    }
+
+    internal static void RequestFriendRichPresence(ulong id)
+    {
+        if (friends != IntPtr.Zero && id != 0) try { SteamAPI_ISteamFriends_RequestFriendRichPresence(friends, id); } catch { }
+    }
+
+    internal static void SetRichPresence(string key, string value)
+    {
+        if (friends == IntPtr.Zero) return;
+        try { fixed (byte* k = Utf8(key)) fixed (byte* v = Utf8(value)) SteamAPI_ISteamFriends_SetRichPresence(friends, k, v); }
+        catch { }
+    }
+
+    internal static void RequestLobbyData(ulong lobby)
+    {
+        if (matchmaking != IntPtr.Zero && lobby != 0) try { SteamAPI_ISteamMatchmaking_RequestLobbyData(matchmaking, lobby); } catch { }
+    }
+
+    internal static string LobbyData(ulong lobby, string key)
+    {
+        if (matchmaking == IntPtr.Zero || lobby == 0) return "";
+        fixed (byte* k = Utf8(key)) return Str(SteamAPI_ISteamMatchmaking_GetLobbyData(matchmaking, lobby, k));
+    }
+
+    internal static void SetLobbyData(ulong lobby, string key, string value)
+    {
+        if (matchmaking == IntPtr.Zero || lobby == 0) return;
+        try { fixed (byte* k = Utf8(key)) fixed (byte* v = Utf8(value)) SteamAPI_ISteamMatchmaking_SetLobbyData(matchmaking, lobby, k, v); }
+        catch { }
+    }
+
+    internal static ulong LobbyOwner(ulong lobby)
+    {
+        if (matchmaking == IntPtr.Zero || lobby == 0) return 0;
+        try { return SteamAPI_ISteamMatchmaking_GetLobbyOwner(matchmaking, lobby); } catch { return 0; }
+    }
 
     [StructLayout(LayoutKind.Sequential, Size = 136)]
     struct Identity { public int Type, Size; public ulong Id; }

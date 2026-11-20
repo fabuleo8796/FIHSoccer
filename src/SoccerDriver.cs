@@ -61,6 +61,7 @@ public class SoccerDriver : MonoBehaviour
         GameControls.Tick(kb, mouse);
         var cam = Camera.main;
         Match.Tick(cam);
+        Friends.Tick();
         Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);
         try { UltraLook.Tick(Time.unscaledTime); }
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("ultra realistic: " + e); } }
