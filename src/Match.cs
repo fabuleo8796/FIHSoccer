@@ -105,7 +105,7 @@ internal static class Match
             }
         }
         catch (Exception e) { Plugin.Logger.LogWarning("map bounds: " + e.Message); }
-        var half = new NV3(48f, 32f, 38f);
+        var half = Plugin.Stadium.Value ? new NV3(62f, 46f, 54f) : new NV3(48f, 32f, 38f); // the stadium, its rock and floodlights
         float[] dists = { 350f, 600f, 900f, 1300f, 1800f, 2600f };
         foreach (float d in dists)
             for (int k = 0; k < 8; k++)
@@ -308,6 +308,7 @@ internal static class Match
             if (Ball.LastHitSpeed > Plugin.FireSpeed.Value * 1.35f && Plugin.Fire.Value) { Hud.Flash("FIRE SHOT!", Fx.C(1f, 0.55f, 0.1f)); Stats.Add(ref Stats.FireShots); }
         }
         Arena.NetTouch(Ball, Now);
+        Ball.Fly(Now);
         // the reference game calls goals and rescues a lost ball
         if (Ball.Owner == Me && Phase == Phase.Live)
         {
@@ -318,7 +319,14 @@ internal static class Match
                 Broadcast(w => { w.Write(MGoal); w.Write(Id); w.Write((byte)s); w.Write(ScoreR); w.Write(ScoreB); }, true);
                 Goal(s);
             }
-            else if (Arena.Lost(Ball.Pos) || Arena.Outside(Ball.Pos)) ResetBall();
+            else if (Arena.Lost(Ball.Pos)) ResetBall();
+            else if (Arena.Stuck(Ball.Pos, Ball.Radius, out var back, out var outward))
+            {
+                // squeezed through a board or into the grass: back in where it was, not to the middle
+                Ball.Unstick(back, outward);
+                Ball.KickSeq++;
+                SendBall(true, 0f);
+            }
         }
     }
 
@@ -377,6 +385,7 @@ internal static class Match
         Hud.Goal(team, team == 0 ? MyTeam == 0 : MyTeam == 1);
         Sfx.Play("horn", 0.9f);
         Sfx.Play("cheer", 0.8f);
+        Arena?.Crowd?.Goal(team);
         if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me) Stats.Add(ref Stats.Goals);
         float side = team == 0 ? 1f : -1f; // red scores in the +X goal
         Effects.Goal(team, Arena.Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);

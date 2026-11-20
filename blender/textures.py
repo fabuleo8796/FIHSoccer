@@ -5,6 +5,8 @@ geometry with a BVH). All arrays are sRGB values, bottom row first (Blender's an
     rock.jpg      512 x 512, tiles 6 m: the island's rock, with cracks
     soil.jpg      256 x 256, tiles 3 m: layered soil with pebbles
     led.png       1024 x 512: four LED-board messages (FIH SOCCER, GOAL!, FIRE SHOT, KICKOFF), 128 x 16 LEDs each
+    led_mask.png  128 x 64: the same, one pixel per LED (its colour, black when off). This is what goes into the
+                  models; the mod draws led.png from it at load time (Fx.LedFromMask), the same dots and glow
     ball_logo.png 256 x 256: the FIH SOCCER print on two of the ball's hexagons
     fx_atlas.png  256 x 256 (4 x 4 cells of 64): dot, flame, spark, puff, ring, confetti, ember, streak, grass blade
     fx_trail.png  256 x 128: the ball's trail (top half fire, bottom half air), tiles along its length
@@ -212,6 +214,11 @@ def led(font):
     on = led_row(font, "KICKOFF")
     rows.append((on, np.zeros((LED_ROWS, LED_COLS, 3), F) + np.array([0.3, 1.0, 0.5], F)))
 
+    global LED_MASK
+    LED_MASK = np.zeros((LED_ROWS * 4, LED_COLS, 3), F)
+    for k, (on, colour) in enumerate(rows):
+        y0 = LED_ROWS * 4 - (k + 1) * LED_ROWS  # bottom-first, message 0 at the top (as in led.png)
+        LED_MASK[y0:y0 + LED_ROWS] = on[..., None] * colour
     W, H = LED_COLS * LED_PX, LED_ROWS * LED_PX * 4
     img = np.zeros((H, W, 3), F) + np.array([0.012, 0.016, 0.03], F)
     X = np.arange(W)
@@ -345,6 +352,7 @@ def make_all(font, models_dir, res_dir):
         "rock": os.path.join(tex, "rock.jpg"),
         "soil": os.path.join(tex, "soil.jpg"),
         "led": os.path.join(tex, "led.png"),
+        "led_mask": os.path.join(tex, "led_mask.png"),
         "ball_logo": os.path.join(tex, "ball_logo.png"),
         "fx_atlas": os.path.join(res_dir, "fx_atlas.png"),
         "fx_trail": os.path.join(res_dir, "fx_trail.png"),
@@ -354,6 +362,7 @@ def make_all(font, models_dir, res_dir):
     save(rock(), paths["rock"], 'JPEG', 84)
     save(soil(), paths["soil"], 'JPEG', 84)
     save(led(font), paths["led"], 'PNG')
+    save(LED_MASK, paths["led_mask"], 'PNG')
     save(ball_logo(font), paths["ball_logo"], 'PNG')
     save(fx_atlas(), paths["fx_atlas"], 'PNG')
     save(fx_trail(), paths["fx_trail"], 'PNG')

@@ -49,6 +49,9 @@ internal static class Fx
         return null;
     }
 
+    /// The glow shader (Flippy Auras' or our own copy) is loaded: additive effects look right.
+    internal static bool GlowReady => glow != null;
+
     internal static Shader LitShader => lit ??= FindShader("Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit", "Universal Render Pipeline/Unlit", "Sprites/Default");
     internal static Shader UnlitShader => unlit ??= FindShader("Sprites/Default", "Universal Render Pipeline/Unlit");
 
@@ -197,6 +200,79 @@ internal static class Fx
         t.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
         t.filterMode = FilterMode.Trilinear;
         t.anisoLevel = aniso;
+        t.SetPixels32(px);
+        t.Apply(true, true);
+        return t;
+    }
+
+    /// The LED boards' picture from led_mask.png (one pixel per LED, made by blender/textures.py): every LED an 8 px
+    /// dot with a hot core, the dark ones dim, a soft glow round the lit ones, two dark rows between the messages. The
+    /// same maths Blender uses for led.png, which is 120 KB as a file and so isn't put in the DLL.
+    internal static Texture2D LedFromMask(byte[] rgba, int mw, int mh, string name)
+    {
+        const int P = 8, R = 6;
+        int W = mw * P, H = mh * P, bandH = 16 * P;
+        float[] bg = { 0.012f, 0.016f, 0.03f }, dim = { 0.055f, 0.06f, 0.08f };
+        var lit = new float[W * H * 3];
+        var on = new bool[mw * mh];
+        for (int m = 0; m < mw * mh; m++) on[m] = Math.Max(rgba[m * 4], Math.Max(rgba[m * 4 + 1], rgba[m * 4 + 2])) > 3;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int m = (y / P) * mw + x / P, k = (y * W + x) * 3;
+                if (!on[m]) continue;
+                lit[k] = rgba[m * 4] / 255f; lit[k + 1] = rgba[m * 4 + 1] / 255f; lit[k + 2] = rgba[m * 4 + 2] / 255f;
+            }
+        // the glow: a 13 x 13 box blur of the lit colours, wrapping along the width and round each message's band
+        var row = new float[W * H * 3];
+        for (int y = 0; y < H; y++)
+            for (int c = 0; c < 3; c++)
+            {
+                float sum = 0f;
+                for (int s = -R; s <= R; s++) sum += lit[(y * W + ((s % W) + W) % W) * 3 + c];
+                for (int x = 0; x < W; x++)
+                {
+                    row[(y * W + x) * 3 + c] = sum / (2 * R + 1);
+                    sum += lit[(y * W + (x + R + 1) % W) * 3 + c] - lit[(y * W + ((x - R) % W + W) % W) * 3 + c];
+                }
+            }
+        var glow = new float[W * H * 3];
+        for (int b0 = 0; b0 < H; b0 += bandH)
+            for (int x = 0; x < W; x++)
+                for (int c = 0; c < 3; c++)
+                {
+                    float sum = 0f;
+                    for (int s = -R; s <= R; s++) sum += row[((b0 + ((s % bandH) + bandH) % bandH) * W + x) * 3 + c];
+                    for (int y = 0; y < bandH; y++)
+                    {
+                        glow[((b0 + y) * W + x) * 3 + c] = sum / (2 * R + 1);
+                        sum += row[((b0 + (y + R + 1) % bandH) * W + x) * 3 + c] - row[((b0 + ((y - R) % bandH + bandH) % bandH) * W + x) * 3 + c];
+                    }
+                }
+        var px = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+        {
+            int inBand = y % bandH;
+            bool edge = inBand < 2 || inBand >= bandH - 2;
+            float dy = (y % P) - (P - 1) / 2f;
+            for (int x = 0; x < W; x++)
+            {
+                float dx = (x % P) - (P - 1) / 2f, d = MathF.Sqrt(dx * dx + dy * dy);
+                float dotOn = Math.Clamp(3.4f - d, 0f, 1f), dotOff = Math.Clamp(2.7f - d, 0f, 1f), hot = Math.Clamp(1.6f - d, 0f, 1f);
+                bool l = on[(y / P) * mw + x / P];
+                int k = (y * W + x) * 3;
+                byte Ch(int c)
+                {
+                    float v = edge ? bg[c] : (l ? dotOn * lit[k + c] + hot * 0.45f : dotOff * dim[c]) + glow[k + c] * 0.28f;
+                    return (byte)(Math.Clamp(Math.Max(bg[c], v), 0f, 1f) * 255f + 0.5f);
+                }
+                px[y * W + x] = new Color32 { r = Ch(0), g = Ch(1), b = Ch(2), a = 255 };
+            }
+        }
+        var t = new Texture2D(W, H, TextureFormat.RGBA32, true) { name = name, hideFlags = HideFlags.HideAndDontSave };
+        t.wrapMode = TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Trilinear;
+        t.anisoLevel = 4;
         t.SetPixels32(px);
         t.Apply(true, true);
         return t;

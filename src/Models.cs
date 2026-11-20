@@ -116,6 +116,9 @@ internal static class Models
 
     static readonly Dictionary<string, Texture2D> textures = new();
 
+    /// The part's texture (made once per model image), or null.
+    internal static Texture2D TextureFor(Part p) => TextureOf(p);
+
     static Texture2D TextureOf(Part p)
     {
         if (p.Image == null) return null;
@@ -123,7 +126,13 @@ internal static class Models
         if (textures.TryGetValue(key, out var t)) return t;
         try
         {
-            t = Fx.TextureFromFile(p.Image, "FIHSoccer " + p.Material, p.Material == "LedScreen" ? 4 : 8);
+            if (p.Material == "LedScreen")
+            {
+                // the models carry led_mask.png (one pixel per LED): the full LED picture is drawn from it here
+                var px = Picture.Decode(p.Image, out int w, out int h);
+                t = w == 128 && h == 64 ? Fx.LedFromMask(px, w, h, "FIHSoccer LedScreen") : Fx.TextureFromFile(p.Image, "FIHSoccer LedScreen", 4);
+            }
+            else t = Fx.TextureFromFile(p.Image, "FIHSoccer " + p.Material, 8);
         }
         catch (Exception e)
         {
@@ -134,7 +143,7 @@ internal static class Models
         return t;
     }
 
-    static readonly HashSet<string> noShadow = new() { "Net", "Line", "Grass", "TeamLight", "Rail", "LedScreen", "Sky", "Cloud", "IslandGrass", "IslandRock" }; // a closed sky dome casting shadows would darken the whole pitch
+    static readonly HashSet<string> noShadow = new() { "Net", "Line", "Grass", "TeamLight", "Rail", "LedScreen", "Sky", "Cloud", "IslandGrass", "IslandRock", "Lamp", "Turf", "Flag", "Glass" }; // a closed sky dome casting shadows would darken the whole pitch
 
     /// Every part of the model as a child of parent (at its origin). unique: parts that get their own mesh copy.
     internal static List<(Part part, MeshFilter filter)> Spawn(string name, Transform parent, Color? team = null, Func<Part, bool> unique = null)
@@ -322,6 +331,8 @@ internal static class Models
 
         static int Comps(string type) => type switch { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, _ => 1 };
 
+        /// An accessor's values as floats: plain floats, or integers (normalized), stored interleaved or the packed way
+        /// blender/quantize.py writes them ("layout": "planes", maybe "delta"), then scaled back ("qo"/"qs" extras).
         float[] Floats(int accessor, out int count, out int comps)
         {
             var a = root.GetProperty("accessors")[accessor];
@@ -329,23 +340,40 @@ internal static class Models
             comps = Comps(a.GetProperty("type").GetString());
             int ct = a.GetProperty("componentType").GetInt32();
             bool norm = a.TryGetProperty("normalized", out var nz) && nz.GetBoolean();
-            int size = ct switch { 5126 => 4, 5125 => 4, 5123 => 2, 5122 => 2, _ => 1 };
-            var view = View(a.GetProperty("bufferView").GetInt32(), out int stride);
-            int off = a.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0;
-            if (stride == 0) stride = size * comps;
             var outv = new float[count * comps];
+            if (ct == 5126)
+            {
+                var view = View(a.GetProperty("bufferView").GetInt32(), out int stride);
+                int off = a.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0;
+                if (stride == 0) stride = 4 * comps;
+                for (int i = 0; i < count; i++)
+                    for (int c = 0; c < comps; c++)
+                        outv[i * comps + c] = BitConverter.ToSingle(view.Slice(off + i * stride + c * 4, 4));
+                return outv;
+            }
+            var raw = Raw(a, count, comps, ct);
+            float[] qo = null, qs = null;
+            if (a.TryGetProperty("extras", out var ex) && ex.ValueKind == JsonValueKind.Object && ex.TryGetProperty("qs", out _))
+            {
+                qo = Vec(ex, "qo", comps, 0f);
+                qs = Vec(ex, "qs", comps, 1f);
+            }
             for (int i = 0; i < count; i++)
                 for (int c = 0; c < comps; c++)
                 {
-                    int b = off + i * stride + c * size;
-                    outv[i * comps + c] = ct switch
-                    {
-                        5126 => BitConverter.ToSingle(view.Slice(b, 4)),
-                        5123 => norm ? BitConverter.ToUInt16(view.Slice(b, 2)) / 65535f : BitConverter.ToUInt16(view.Slice(b, 2)),
-                        5121 => norm ? view[b] / 255f : view[b],
-                        5122 => norm ? Math.Max(-1f, BitConverter.ToInt16(view.Slice(b, 2)) / 32767f) : BitConverter.ToInt16(view.Slice(b, 2)),
-                        _ => 0f,
-                    };
+                    int k = i * comps + c;
+                    float v = raw[k];
+                    if (norm)
+                        v = ct switch
+                        {
+                            5122 => Math.Max(-1f, v / 32767f),
+                            5123 => v / 65535f,
+                            5121 => v / 255f,
+                            5120 => Math.Max(-1f, v / 127f),
+                            _ => v,
+                        };
+                    if (qs != null) v = v * qs[c] + qo[c];
+                    outv[k] = v;
                 }
             return outv;
         }
@@ -355,16 +383,61 @@ internal static class Models
             var a = root.GetProperty("accessors")[accessor];
             int count = a.GetProperty("count").GetInt32();
             int ct = a.GetProperty("componentType").GetInt32();
-            var view = View(a.GetProperty("bufferView").GetInt32(), out _);
+            return Raw(a, count, Comps(a.GetProperty("type").GetString()), ct);
+        }
+
+        /// The integers of an accessor (count * comps), interleaved or packed in planes (low bytes, high bytes),
+        /// delta coded or not.
+        int[] Raw(JsonElement a, int count, int comps, int ct)
+        {
+            int size = ct switch { 5125 => 4, 5123 => 2, 5122 => 2, _ => 1 };
+            var view = View(a.GetProperty("bufferView").GetInt32(), out int stride);
             int off = a.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0;
-            var outv = new int[count];
-            for (int i = 0; i < count; i++)
-                outv[i] = ct switch
+            bool planes = false, delta = false;
+            if (a.TryGetProperty("extras", out var ex) && ex.ValueKind == JsonValueKind.Object)
+            {
+                planes = ex.TryGetProperty("layout", out var lay) && lay.ValueKind == JsonValueKind.String && lay.GetString() == "planes";
+                delta = ex.TryGetProperty("delta", out var dl) && dl.ValueKind == JsonValueKind.True;
+            }
+            var outv = new int[count * comps];
+            if (planes && size <= 2)
+            {
+                int p = off;
+                for (int c = 0; c < comps; c++)
                 {
-                    5125 => (int)BitConverter.ToUInt32(view.Slice(off + i * 4, 4)),
-                    5123 => BitConverter.ToUInt16(view.Slice(off + i * 2, 2)),
-                    _ => view[off + i],
-                };
+                    if (size == 1)
+                    {
+                        for (int i = 0; i < count; i++) outv[i * comps + c] = ct == 5120 ? (sbyte)view[p + i] : view[p + i];
+                        p += count;
+                    }
+                    else
+                    {
+                        int prev = 0;
+                        for (int i = 0; i < count; i++)
+                        {
+                            int u = view[p + i] | (view[p + count + i] << 8);
+                            if (delta) { u = (prev + u) & 0xFFFF; prev = u; }
+                            outv[i * comps + c] = ct == 5122 ? (short)u : u;
+                        }
+                        p += 2 * count;
+                    }
+                }
+                return outv;
+            }
+            if (stride == 0) stride = size * comps;
+            for (int i = 0; i < count; i++)
+                for (int c = 0; c < comps; c++)
+                {
+                    int b = off + i * stride + c * size;
+                    outv[i * comps + c] = ct switch
+                    {
+                        5125 => (int)BitConverter.ToUInt32(view.Slice(b, 4)),
+                        5123 => BitConverter.ToUInt16(view.Slice(b, 2)),
+                        5122 => BitConverter.ToInt16(view.Slice(b, 2)),
+                        5120 => (sbyte)view[b],
+                        _ => view[b],
+                    };
+                }
             return outv;
         }
     }

@@ -15,6 +15,7 @@ from mathutils import Vector, Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import textures  # noqa: E402
+import quantize  # noqa: E402
 
 try:  # below normal priority: he plays while this runs
     k32 = ctypes.windll.kernel32
@@ -533,6 +534,18 @@ marker()
 
 
 def export(coll, name):
+    """The collection as a .glb (models/), then shrunk (quantize.py) and gzipped into src/Resources. The LED screens
+    carry the small LED mask, not the full led.png (the mod draws that from the mask)."""
+    led_node = M["LedScreen"].node_tree.nodes["Tex"]
+    full_led = led_node.image
+    led_node.image = bpy.data.images.load(TEX["led_mask"], check_existing=True)
+    try:
+        _export(coll, name)
+    finally:
+        led_node.image = full_led
+
+
+def _export(coll, name):
     bpy.ops.object.select_all(action='DESELECT')
     objs = list(coll.objects)
     for o in objs:
@@ -544,13 +557,28 @@ def export(coll, name):
               export_normals=True, export_materials='EXPORT', export_cameras=False, export_lights=False,
               export_animations=False, export_yup=True)
     bpy.ops.export_scene.gltf(**kw)
-    data = open(path, "rb").read()
+    data = quantize.run(open(path, "rb").read())
     gz = os.path.join(RES, name + ".glb.gz")
     with gzip.open(gz, "wb", compresslevel=9) as f:
         f.write(data)
     tris = sum(len(p.vertices) - 2 for o in objs if o.type == 'MESH' for p in o.data.polygons)
     print(f"[model] {name}: {len(objs)} objects, ~{tris} triangles, glb {len(data) // 1024} KB, gz {os.path.getsize(gz) // 1024} KB")
 
+
+import stadium  # noqa: E402
+TEX["fan"] = os.path.join(MODELS, "tex", "fan.png")
+TEX["flame"] = os.path.join(MODELS, "tex", "flame.jpg")
+stadium.fan_texture(TEX["fan"])
+stadium.flame_texture(TEX["flame"])
+C_STAD = stadium.build(globals())
+C_FAN = stadium.fan(globals())
+C_FIRE = stadium.fire_shell(globals())
+export(C_STAD, "stadium")
+export(C_FAN, "fan")
+export(C_FIRE, "fireshot")
+C_FAN.hide_render = True   # they sit at the origin; the pictures place copies
+C_FIRE.hide_render = True
+print(f"[model] stadium seats: {len(stadium.seats())}")
 
 import menu  # noqa: E402
 C_MENU = menu.build(globals())
@@ -587,7 +615,12 @@ mark_src.hide_render = True
 menu.title(globals(), os.path.join(RES, "title.png"), GEIST)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "fihsoccer_models.blend"))
 
-if "--no-render" not in ARGS:
+if "--stadium-pics" in ARGS:
+    import preview  # noqa: E402
+    P = preview.Pics(scene, os.path.join(PRIV, "pics"), TEX, {"M": M, "ball": ball_src, "marker": mark_src, "net": None})
+    stadium.render_pics(globals(), P, C_FAN, C_FIRE, os.path.join(PRIV, "process"))
+
+if "--no-render" not in ARGS and "--stadium-pics" not in ARGS:
     import preview  # noqa: E402
     net_ob = next(o for o in C_GOAL.objects if o.name.startswith("Net"))
     pics = os.path.join(PRIV, "pics")

@@ -15,6 +15,8 @@ public class SoccerDriver : MonoBehaviour
     float started;
     bool usedDouble;
     float airSince;
+    // your normal jump, measured from your own jumps: how much up speed one gives
+    float jumpSpeed = 7f, lastJumpTime = float.NaN, measureUntil, measureBase, measurePeak, prevVy;
     static bool loggedError, loggedHome;
 
     void Start()
@@ -53,6 +55,8 @@ public class SoccerDriver : MonoBehaviour
         var cam = Camera.main;
         Match.Tick(cam);
         Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);
+        try { Crowd.Frame(); }
+        catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("crowd sound: " + e); } }
         Menu.Tick();
         Hud.Tick();
         Hud.Markers(cam);
@@ -76,28 +80,57 @@ public class SoccerDriver : MonoBehaviour
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("home screen: " + e); } }
     }
 
-    /// Space again in the air (once, until you touch something), only on the pitch.
+    /// Space again in the air (once, until you touch something), only on the pitch. It's a second normal jump from
+    /// where you are: as strong as your own jumps (measured), along the way Flippy points: upright it goes up, leaning
+    /// it goes more forward (the way he leans) and less up. The up speed is set, not added, so jumping again right
+    /// after the first jump doesn't fling you into the sky.
     [HideFromIl2Cpp]
     void DoubleJump(Keyboard kb)
     {
         if (!Plugin.DoubleJump.Value || !Match.Exists || !Match.Joined || kb == null || Menu.IsOpen) return;
         var me = EHS.PlayerRef.LocalPlayer;
         if (me == null || me.groundContact == null || me.rb == null) return;
+        MeasureJump(me);
         if (!Match.Arena.OnPitch(Fx.N(me.transform.position))) return;
         bool touching = me.groundContact.IsTouching();
         if (touching) { usedDouble = false; airSince = Time.time; return; }
         if (usedDouble || Time.time - airSince < 0.12f || !kb.spaceKey.wasPressedThisFrame) return;
         usedDouble = true;
         var v = Fx.N(me.rb.linearVelocity);
-        var cam = Camera.main;
-        var fwd = cam != null ? Fx.N(cam.transform.forward) : NV3.Zero;
-        fwd.Y = 0;
-        if (fwd.LengthSquared() > 0.01f) fwd = NV3.Normalize(fwd);
-        v.Y = MathF.Max(v.Y, 0f) + 9.5f;
-        v += fwd * 2.5f;
-        me.rb.linearVelocity = Fx.V(v);
+        var up = Fx.N(me.transform.up);
+        if (up.Y < 0f) up = -up; // upside down: the end that's up
+        var dir = NV3.Normalize(up + new NV3(0f, 0.6f, 0f));
+        var add = dir * (jumpSpeed * Math.Clamp(Plugin.DoubleJumpPower.Value, 0.2f, 3f));
+        var side = new NV3(v.X, 0f, v.Z) * 0.65f + new NV3(add.X, 0f, add.Z);
+        me.rb.linearVelocity = Fx.V(new NV3(side.X, MathF.Max(v.Y, add.Y), side.Z));
         Ball.Burst(Fx.N(me.transform.position) - new NV3(0, 0.6f, 0), Fx.C(0.85f, 0.95f, 1f), 18, 3.5f);
         Effects.DoubleJump(Fx.N(me.transform.position) - new NV3(0, 0.7f, 0));
         Sfx.Play("whoosh", 0.55f, Sfx.Vary());
+    }
+
+    /// The game's own jump (movementJump.LastJumpTime changes): the up speed it gave, averaged over your jumps.
+    [HideFromIl2Cpp]
+    void MeasureJump(EHS.PlayerRef me)
+    {
+        try
+        {
+            float vy = me.rb.linearVelocity.y;
+            var mj = me.movementJump;
+            float t = mj != null ? mj.LastJumpTime : float.NaN;
+            if (!float.IsNaN(t) && t != lastJumpTime)
+            {
+                if (!float.IsNaN(lastJumpTime)) { measureUntil = Time.time + 0.25f; measureBase = MathF.Max(prevVy, -2f); measurePeak = vy; }
+                lastJumpTime = t;
+            }
+            if (Time.time < measureUntil) measurePeak = MathF.Max(measurePeak, vy);
+            else if (measureUntil > 0f)
+            {
+                float got = measurePeak - measureBase;
+                if (got > 2.5f && got < 16f) jumpSpeed = jumpSpeed * 0.5f + got * 0.5f;
+                measureUntil = 0f;
+            }
+            prevVy = vy;
+        }
+        catch { }
     }
 }

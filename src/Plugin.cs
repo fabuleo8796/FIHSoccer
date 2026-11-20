@@ -18,12 +18,12 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.2.2";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.3.0";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands;
-    internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds;
+    internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower;
     internal static ConfigEntry<string> SoccerWorld;
     internal static ConfigEntry<int> SoccerSlot;
 
@@ -37,6 +37,10 @@ public class Plugin : BasePlugin
         Fire = Config.Bind("Soccer", "FireEffects", true, "The ball catches fire when it flies fast.");
         FireSpeed = Config.Bind("Soccer", "FireSpeed", 16f, "Ball speed (m/s) where the fire starts.");
         KickPower = Config.Bind("Soccer", "KickPower", 1.25f, "How hard Flippy hits the ball (1 = plain bounce).");
+        FirePower = Config.Bind("Soccer", "FirePower", 1.3f, "How much harder a fire shot flies than a normal hit (1 = the same). A burning ball also drops slower, so it carries further.");
+        DoubleJumpPower = Config.Bind("Soccer", "DoubleJumpPower", 1f, "Strength of the double jump, compared with your normal jump (1 = the same).");
+        Stadium = Config.Bind("Soccer", "Stadium", true, "The stadium and its crowd around the pitch (off: just the floating pitch).");
+        CrowdSounds = Config.Bind("Soccer", "CrowdSounds", true, "The crowd's murmur, its oohs on fire shots and its roar on goals.");
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");
         AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");
         QuickPlay = Config.Bind("Home", "QuickPlay", true, "PLAY goes straight to the pitch on the multiplayer save (it hosts a lobby your friends can join; your own runs are never touched). Off: the game's save list.");

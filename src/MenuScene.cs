@@ -165,7 +165,7 @@ internal static class MenuScene
         sun.color = Fx.C(1f, 0.97f, 0.92f);
         sun.shadows = LightShadows.Soft;
         sun.shadowStrength = 0.8f;
-        sunGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
+        sunGo.transform.rotation = Quaternion.Euler(Plugin.Stadium.Value ? 56f : 46f, -38f, 0f); // higher with the stadium: its bowl and roof shade less of the pitch
         try { oldSun = RenderSettings.sun; RenderSettings.sun = sun; } catch { }
     }
 
@@ -186,17 +186,22 @@ internal static class MenuScene
     {
         if (root == null || !visible) return;
         arena.NetTouch(ball, Time.unscaledTime);
+        ball.Fly(Time.unscaledTime);
     }
 
     /// Orbits the pitch, aimed a little left of its centre so the pitch sits on the right, clear of the menu. A swoop
-    /// down at the start, and a little parallax with the mouse.
+    /// down at the start, and a little parallax with the mouse. With the stadium it swoops in over the roof and ends
+    /// inside the bowl like a cable camera (radius 26, above the front rows and inside the roof's inner edge); it
+    /// drops late (k cubed), so it stays above the roof until it's past it.
     static void Camera_(float dt, float now)
     {
         float t = now - started;
         angle += dt * 0.035f;
         float k = Mathf.Clamp01(t / 3.5f);
         k = 1f - (1f - k) * (1f - k) * (1f - k);
-        float radius = 88f + (50f - 88f) * k, height = 42f + (14f - 42f) * k;
+        bool stadium = Plugin.Stadium.Value;
+        float radius = 88f + ((stadium ? 26f : 50f) - 88f) * k;
+        float height = stadium ? 42f + (16f - 42f) * k * k * k : 42f + (14f - 42f) * k;
         float mx = 0f, my = 0f;
         var mouse = Mouse.current;
         if (mouse != null && Screen.width > 0)
@@ -275,6 +280,7 @@ internal static class MenuScene
                 Effects.Goal(s, Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
                 Sfx.Play("cheer", 0.3f);
                 Sfx.Play("horn", 0.22f);
+                arena.Crowd?.Goal(s, now);
                 goalUntil = now + 3.2f;
             }
             else if (arena.Lost(b)) Reset(now);

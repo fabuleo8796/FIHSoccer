@@ -22,6 +22,9 @@ internal static unsafe class Sfx
     [DllImport(Lib)] static extern int FMOD5_Channel_SetVolume(IntPtr channel, float volume);
     [DllImport(Lib)] static extern int FMOD5_Channel_SetPitch(IntPtr channel, float pitch);
     [DllImport(Lib)] static extern int FMOD5_Channel_SetPaused(IntPtr channel, int paused);
+    [DllImport(Lib)] static extern int FMOD5_Channel_Stop(IntPtr channel);
+    const uint LoopMode = 0x2 | 0x8 | 0x100; // LOOP_NORMAL | 2D | CREATESAMPLE
+    static readonly Dictionary<string, IntPtr> loops = new();
 
     static IntPtr system;
     static bool off, written;
@@ -51,16 +54,46 @@ internal static unsafe class Sfx
         return system != IntPtr.Zero;
     }
 
-    static IntPtr Sound(string name)
+    static IntPtr Sound(string name, bool loop = false)
     {
-        if (sounds.TryGetValue(name, out var s)) return s;
+        string key = loop ? name + "#loop" : name;
+        if (sounds.TryGetValue(key, out var s)) return s;
         var path = Path.Combine(Folder, name + ".wav");
         var bytes = Encoding.UTF8.GetBytes(path + "\0");
         int r;
-        fixed (byte* p = bytes) r = FMOD5_System_CreateSound(system, p, Mode, IntPtr.Zero, out s);
+        fixed (byte* p = bytes) r = FMOD5_System_CreateSound(system, p, loop ? LoopMode : Mode, IntPtr.Zero, out s);
         if (r != 0) { Plugin.Logger.LogWarning($"sound {name}: FMOD error {r}"); s = IntPtr.Zero; }
-        sounds[name] = s;
+        sounds[key] = s;
         return s;
+    }
+
+    /// A looping sound (the crowd) at this volume; 0 stops it. Called every frame: it starts, follows the volume, and
+    /// starts again if FMOD dropped the channel.
+    internal static void Loop(string name, float volume)
+    {
+        float v = volume * Plugin.SoundVolume.Value;
+        loops.TryGetValue(name, out var ch);
+        if (v <= 0.003f)
+        {
+            if (ch != IntPtr.Zero) { try { FMOD5_Channel_Stop(ch); } catch { } loops.Remove(name); }
+            return;
+        }
+        if (!Ready()) return;
+        try
+        {
+            if (ch != IntPtr.Zero && FMOD5_Channel_SetVolume(ch, Math.Clamp(v, 0f, 1.5f)) == 0) return;
+            var s = Sound(name, true);
+            if (s == IntPtr.Zero) return;
+            if (FMOD5_System_PlaySound(system, s, IntPtr.Zero, 1, out ch) != 0) { loops.Remove(name); return; }
+            FMOD5_Channel_SetVolume(ch, Math.Clamp(v, 0f, 1.5f));
+            FMOD5_Channel_SetPaused(ch, 0);
+            loops[name] = ch;
+        }
+        catch (Exception e)
+        {
+            off = true;
+            Plugin.Logger.LogWarning("sounds off: " + e.Message);
+        }
     }
 
     /// A sound at full position-free volume (UI, horn, whistle). gap: the shortest time between two of the same.
@@ -131,6 +164,9 @@ internal static class Synth
         W("flame", Flame());
         W("click", Tick(1900f, 0.035f, 0.6f));
         W("hover", Tick(1400f, 0.03f, 0.35f));
+        W("crowd", CrowdLoop());
+        W("ooh", Ooh());
+        W("roar", Roar());
     }
 
     static float N() => (float)rnd.NextDouble() * 2f - 1f;
@@ -256,6 +292,89 @@ internal static class Synth
             for (int i = 0; i < 5; i++) s += bands[i].Next() * (0.6f + 0.4f * MathF.Sin(2f * MathF.PI * mods[i] * t + i * 1.7f));
             float env = MathF.Min(1f, t / 0.25f) * MathF.Exp(-MathF.Max(0f, t - 0.6f) * 0.9f);
             return s * env;
+        });
+    }
+
+    /// The crowd's murmur, 8 s that loop seamlessly: bands of noise swelling slowly (thousands of voices), a talking
+    /// flutter, a louder voice now and then. The end is crossfaded into the start.
+    static float[] CrowdLoop()
+    {
+        const float len = 8f, fade = 0.6f;
+        int n = (int)(len * Rate), f = (int)(fade * Rate);
+        var s = new float[n + f];
+        var bands = new Noise[6];
+        var rates = new float[6];
+        for (int b = 0; b < 6; b++) { bands[b] = new Noise(380f + b * 420f, 160f + b * 260f); rates[b] = 0.17f + 0.09f * b; }
+        var voice = new Noise(1400f, 350f);
+        float chat = 0f;
+        for (int i = 0; i < s.Length; i++)
+        {
+            float t = i / (float)Rate, v = 0f;
+            for (int b = 0; b < 6; b++) v += bands[b].Next() * (0.55f + 0.45f * MathF.Sin(2f * MathF.PI * rates[b] * t + b * 1.3f));
+            v *= 0.8f + 0.2f * MathF.Sin(2f * MathF.PI * 4.3f * t) * MathF.Sin(2f * MathF.PI * 2.9f * t + 1f);
+            if (rnd.NextDouble() < 0.00012) chat = 1f;
+            chat *= 0.99985f;
+            v += voice.Next() * chat * 0.8f * (0.5f + 0.5f * MathF.Sin(2f * MathF.PI * 5.5f * t));
+            s[i] = v;
+        }
+        for (int i = 0; i < f; i++) { float k = i / (float)f; s[i] = s[i] * k + s[n + i] * (1f - k); }
+        var o = new float[n];
+        Array.Copy(s, o, n);
+        float m = 1e-6f;
+        foreach (var v in o) m = Math.Max(m, Math.Abs(v));
+        for (int i = 0; i < n; i++) o[i] *= 0.9f / m; // no fade at the end: it loops
+        return o;
+    }
+
+    /// A crowd's "oooh": two dozen voices on an "oo", rising and falling, with breath.
+    static float[] Ooh()
+    {
+        const int voices = 24;
+        var f0 = new float[voices];
+        var ph = new float[voices];
+        var g = new float[voices];
+        for (int v = 0; v < voices; v++) { f0[v] = 150f + (float)rnd.NextDouble() * 170f; g[v] = 0.6f + 0.4f * (float)rnd.NextDouble(); }
+        var breath = new Noise(900f, 250f);
+        float lp = 0f;
+        return Make(1.9f, t =>
+        {
+            float bend = 1f + 0.12f * MathF.Sin(MathF.Min(1f, t / 1.9f) * MathF.PI);
+            float s = 0f;
+            for (int v = 0; v < voices; v++)
+            {
+                ph[v] += 2f * MathF.PI * f0[v] * bend * (1f + 0.004f * MathF.Sin(t * 5f + v)) / Rate;
+                s += g[v] * (MathF.Sin(ph[v]) + 0.25f * MathF.Sin(2f * ph[v]) + 0.08f * MathF.Sin(3f * ph[v]));
+            }
+            s = s / voices * 3f + breath.Next() * 0.8f;
+            lp += (s - lp) * 0.25f;
+            return lp * MathF.Min(1f, t / 0.3f) * MathF.Exp(-MathF.Max(0f, t - 0.7f) * 2.2f);
+        });
+    }
+
+    /// The stadium's roar for a goal: a wall of noise bands and excited "aah" voices, swelling and dying away.
+    static float[] Roar()
+    {
+        var bands = new Noise[8];
+        var mods = new float[8];
+        for (int i = 0; i < 8; i++) { bands[i] = new Noise(450f + i * 380f, 180f + i * 260f); mods[i] = 2.1f + i * 1.1f; }
+        const int voices = 18;
+        var f0 = new float[voices];
+        var ph = new float[voices];
+        for (int v = 0; v < voices; v++) f0[v] = 220f + (float)rnd.NextDouble() * 260f;
+        float lp = 0f;
+        return Make(4.6f, t =>
+        {
+            float s = 0f;
+            for (int i = 0; i < 8; i++) s += bands[i].Next() * (0.6f + 0.4f * MathF.Sin(2f * MathF.PI * mods[i] * t + i * 1.7f));
+            float vv = 0f;
+            for (int v = 0; v < voices; v++)
+            {
+                ph[v] += 2f * MathF.PI * f0[v] * (1f + 0.05f * MathF.Sin(t * 1.3f + v)) / Rate;
+                vv += MathF.Sin(ph[v]) + 0.5f * MathF.Sin(2f * ph[v]) + 0.3f * MathF.Sin(3f * ph[v]);
+            }
+            lp += (vv / voices - lp) * 0.5f;
+            float env = MathF.Min(1f, t / 0.15f) * MathF.Exp(-MathF.Max(0f, t - 2.4f) * 1.3f);
+            return (s * 0.8f + lp * 1.6f) * env;
         });
     }
 

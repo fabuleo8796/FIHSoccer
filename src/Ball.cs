@@ -6,11 +6,12 @@ using Object = UnityEngine.Object;
 
 namespace FIHSoccer;
 
-/// The ball: a real rigidbody that bounces off the pitch, boards, posts and nets. Players never collide with it
-/// physically: each game checks its OWN Flippy against the ball every physics step and hits it (the hit uses the
-/// speed of the exact point of Flippy that touches it, so a fast flip smacks it). The player who touched it last
-/// "owns" it: their game is the reference and sends its state; the others simulate too and get corrected.
-/// A fast ball catches fire.
+/// The ball: a real rigidbody that bounces off the pitch, boards, posts and nets. It's solid for your own Flippy (you
+/// can stand on it and pin it to a board, never walk into it); hits are ours: each game checks its OWN Flippy against
+/// the ball every physics step and hits it just before they touch (the hit uses the speed of the exact point of Flippy
+/// that touches it, so a fast flip smacks it). The player who touched it last "owns" it: their game is the reference
+/// and sends its state; the others simulate too and get corrected. Other players' Flippys pass through it on your
+/// screen (their own game hits it). A fast ball catches fire; a fire shot flies harder and drops slower.
 internal sealed class Ball
 {
     internal readonly GameObject Go;
@@ -32,6 +33,8 @@ internal sealed class Ball
     internal NV3 ArenaCenter;           // for the post and crossbar sounds
     NV3 lastVel;
     float quietUntil;
+    internal float FireUntil;   // a fire shot is flying (harder, flatter)
+    FireShell shell;
 
     public Ball(NV3 at, float radius)
     {
@@ -66,6 +69,8 @@ internal sealed class Ball
             smoke = new Particles("Smoke", 120, Fx.Glow(Fx.Atlas, false));
         }
         trail = new Trail();
+        try { shell = new FireShell(); }
+        catch (Exception e) { Plugin.Logger.LogWarning("fire shell: " + e.Message); shell = null; }
     }
 
     internal NV3 Pos => Fx.N(rb.position);
@@ -77,6 +82,7 @@ internal sealed class Ball
     {
         if (Go != null) Object.Destroy(Go);
         trail?.Destroy();
+        shell?.Destroy();
         fire?.Clear(); sparks?.Clear(); smoke?.Clear();
     }
 
@@ -124,6 +130,27 @@ internal sealed class Ball
         }
     }
 
+    /// Every physics step: a fire shot carries (little air drag, gravity partly cancelled) until it slows down.
+    internal void Fly(float now)
+    {
+        bool flying = !Frozen && now < FireUntil && Speed > Plugin.FireSpeed.Value;
+        rb.linearDamping = flying ? 0.02f : 0.12f;
+        if (!flying) return;
+        var v = rb.linearVelocity;
+        v.y += 9.81f * 0.42f * Time.fixedDeltaTime;
+        rb.linearVelocity = v;
+    }
+
+    /// Back inside the pitch from somewhere it can't be (squeezed through a board or the grass): the outward part of
+    /// its speed turned round.
+    internal void Unstick(NV3 at, NV3 outward)
+    {
+        var v = Vel;
+        float o = NV3.Dot(v, outward);
+        if (o > 0f) v -= outward * (o * 1.5f);
+        SetState(at, v * 0.6f, Spin * 0.5f);
+    }
+
     internal void Freeze(bool on)
     {
         Frozen = on;
@@ -160,28 +187,38 @@ internal sealed class Ball
         Go.transform.localScale = Fx.V(radius, radius, radius);
     }
 
-    /// Players pass through the ball physically (hits are ours): ignore every player collider once.
+    /// Your own Flippy's body collides with the ball (it's solid: no walking into it, nothing pushes it through the
+    /// grass); everyone else's pass through it here (their own game hits it), and so do Flippy's other colliders.
     internal void IgnorePlayers()
     {
         try
         {
+            var local = EHS.PlayerRef.LocalPlayer;
             var list = EHS.PlayerRef.GetConnectedPlayersClientSnapshot();
             if (list != null)
-                foreach (var p in list) Ignore(p);
-            Ignore(EHS.PlayerRef.LocalPlayer);
+                foreach (var p in list) Ignore(p, local);
+            Ignore(local, local);
         }
         catch { /* players not ready */ }
     }
 
-    void Ignore(EHS.PlayerRef p)
+    void Ignore(EHS.PlayerRef p, EHS.PlayerRef local)
     {
         if (p == null) return;
         var c = p.playerCollider;
-        if (c == null || ignored.Contains(c.GetInstanceID())) return;
-        Physics.IgnoreCollision(col, c, true);
+        if (c == null) return;
+        int id = c.GetInstanceID();
+        if (ignored.Contains(id)) return;
+        bool mine = local != null && p.Pointer == local.Pointer;
         foreach (var other in p.GetComponentsInChildren<Collider>(true))
-            if (other != null && !other.isTrigger) Physics.IgnoreCollision(col, other, true);
-        ignored.Add(c.GetInstanceID());
+            if (other != null && !other.isTrigger && other.GetInstanceID() != id) Physics.IgnoreCollision(col, other, true);
+        Physics.IgnoreCollision(col, c, !mine);
+        ignored.Add(id);
+        if (mine)
+        {
+            bool solid = !c.isTrigger && !Physics.GetIgnoreLayerCollision(c.gameObject.layer, Go.layer);
+            Plugin.Logger.LogInfo($"ball solid for your Flippy: {(solid ? "yes" : "no (the game's layers don't collide; kept out with speed instead)")} (layers {c.gameObject.layer}/{Go.layer})");
+        }
     }
 
     /// Our Flippy against the ball, every physics step. Returns true when we hit it (we now own it).
@@ -195,21 +232,39 @@ internal sealed class Ball
         var closest = Fx.N(pc.ClosestPoint(Fx.V(bc)));
         var delta = bc - closest;
         float d = delta.Length();
-        if (d > Radius + 0.06f) return false;
+        if (d > Radius + 3f) return false;
         NV3 n = d > 1e-4f ? delta / d : NV3.Normalize(bc - Fx.N(prb.worldCenterOfMass) + new NV3(0, 0.01f, 0));
         var vPoint = Fx.N(prb.GetPointVelocity(Fx.V(closest)));
         var vBall = Vel;
         float vn = NV3.Dot(vPoint - vBall, n);
-        // keep the ball out of Flippy (dribbling, resting on him)
-        float push = Radius + 0.02f - d;
-        if (push > 0f) rb.position = Fx.V(bc + n * push);
+        // hit it the step before they touch: a fast hit must not reach the ball's collider first (that would only bump
+        // it, with Flippy bouncing back). Slow touches (dribbling, standing on it, pinning it to a board) are left to
+        // the physics: the ball is solid for Flippy, and nothing moves it by hand into the grass or a board any more.
+        float reach = Radius + 0.06f + MathF.Max(0f, vn) * Time.fixedDeltaTime * 1.5f;
+        if (d > reach) return false;
+        // overlapping anyway (the physics didn't keep them apart): move it out with speed, never by moving it, so the
+        // physics still stops it at the grass and the boards
+        float pen = Radius - 0.01f - d;
+        if (pen > 0f)
+        {
+            float out_ = NV3.Dot(vBall, n), want = MathF.Min(pen / Time.fixedDeltaTime * 0.5f, 6f);
+            if (out_ < want) { vBall += n * (want - out_); rb.linearVelocity = Fx.V(vBall); vn = NV3.Dot(vPoint - vBall, n); }
+        }
         if (vn < 0.4f || now - lastKick < 0.07f) return false;
 
         float power = Plugin.KickPower.Value;
         var newVel = vBall + n * vn * (1f + 0.55f) * power + vPoint * 0.18f;
         newVel += new NV3(0, MathF.Min(6f, vn * 0.22f), 0); // a little lift, so hits fly
-        float s = newVel.Length();
-        if (s > 48f) newVel *= 48f / s;
+        float s = newVel.Length(), cap = 48f;
+        if (Plugin.Fire.Value && s > Plugin.FireSpeed.Value * 1.35f)
+        {
+            // a fire shot: harder, and allowed to go faster
+            float boost = Math.Clamp(Plugin.FirePower.Value, 1f, 2.5f);
+            newVel *= boost;
+            cap *= boost;
+            s = newVel.Length();
+        }
+        if (s > cap) newVel *= cap / s;
         var tangent = (vPoint - vBall) - n * vn;
         var newSpin = Spin + NV3.Cross(n, tangent) * (1.2f / MathF.Max(0.3f, Radius));
         rb.linearVelocity = Fx.V(newVel);
@@ -244,13 +299,22 @@ internal sealed class Ball
         if (fireShot)
         {
             Match.FireShotAt = Time.unscaledTime;
-            for (int i = 0; i < 26; i++)
+            FireUntil = Time.unscaledTime + 2.6f;
+            // a burst of fire: a ring along the ground, a ball of flame, a double shock ring
+            for (int i = 0; i < 40; i++)
             {
-                float a = MathF.PI * 2f * i / 26f;
+                float a = MathF.PI * 2f * i / 40f;
                 var dir = new NV3(MathF.Cos(a), 0.15f, MathF.Sin(a));
-                fire.Spawn(at, dir * 9f, 0.45f, 0.55f, Fx.C(1f, 0.85f, 0.3f), Fx.C(1f, 0.2f, 0.02f, 0f), Fx.Flame, 0f, 1f);
+                fire.Spawn(at, dir * 13f, 0.55f, 0.85f, Fx.C(1f, 0.85f, 0.3f), Fx.C(1f, 0.2f, 0.02f, 0f), Fx.Flame, 0f, 1f);
             }
-            sparks.Spawn(at, NV3.Zero, 0.3f, Radius * 4f, Fx.C(1f, 0.7f, 0.2f, 0.9f), Fx.C(1f, 0.3f, 0f, 0f), Fx.Ring, 0f);
+            for (int i = 0; i < 24; i++)
+            {
+                var dir = NV3.Normalize(new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f, (float)rnd.NextDouble() - 0.5f));
+                fire.Spawn(at, dir * (4f + 5f * (float)rnd.NextDouble()), 0.5f + 0.3f * (float)rnd.NextDouble(), Radius * 2.2f, Fx.C(1f, 0.95f, 0.6f), Fx.C(1f, 0.25f, 0.03f, 0f), Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
+            }
+            sparks.Spawn(at, NV3.Zero, 0.35f, Radius * 6.5f, Fx.C(1f, 0.7f, 0.2f, 0.95f), Fx.C(1f, 0.3f, 0f, 0f), Fx.Ring, 0f);
+            sparks.Spawn(at, NV3.Zero, 0.6f, Radius * 11f, Fx.C(1f, 0.85f, 0.4f, 0.6f), Fx.C(1f, 0.2f, 0f, 0f), Fx.Ring, 0f);
+            Crowd.Ooh();
         }
     }
 
@@ -264,13 +328,14 @@ internal sealed class Ball
             float heat = Mathf.Clamp01((speed - Plugin.FireSpeed.Value) / 18f);
             var back = speed > 0.01f ? -Vel / speed : NV3.Zero;
             var rnd = new System.Random((int)(now * 1000));
-            int count = 2 + (int)(heat * 6f);
+            if (now < FireUntil) heat = MathF.Max(heat, 0.6f); // a fire shot burns big all the way
+            int count = 3 + (int)(heat * 9f);
             for (int i = 0; i < count; i++)
             {
                 float t = (float)rnd.NextDouble();
                 var at = prevPos + (p - prevPos) * t; // fill the gap between frames: a solid trail
                 var jitter = new NV3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * Radius;
-                fire.Spawn(at + jitter, back * (2f + 4f * heat) + new NV3(0, 1.5f, 0), 0.25f + 0.25f * heat, Radius * (1.1f + heat), Fx.C(1f, 0.92f, 0.5f), Fx.C(0.95f, 0.15f, 0.02f, 0f), Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
+                fire.Spawn(at + jitter, back * (2f + 4f * heat) + new NV3(0, 1.5f, 0), 0.3f + 0.35f * heat, Radius * (1.3f + 1.6f * heat), Fx.C(1f, 0.92f, 0.5f), Fx.C(0.95f, 0.15f, 0.02f, 0f), Fx.Flame, (float)rnd.NextDouble() * 4f - 2f, 1f);
             }
             if (now - lastEmit > 0.03f)
             {
@@ -281,6 +346,8 @@ internal sealed class Ball
         }
         prevPos = p;
         bool burning = Plugin.Fire.Value && speed > Plugin.FireSpeed.Value && !Frozen;
+        float shellHeat = !burning ? 0f : MathF.Max(Mathf.Clamp01((speed - Plugin.FireSpeed.Value) / 18f), now < FireUntil ? 0.75f : 0f);
+        shell?.Update(p, Vel, Radius, shellHeat, now);
         trail.Update(p, Radius, Frozen ? 0f : speed, burning, now, cam);
         // slamming into the grass: grass bits, dust, a ring
         float vy = Vel.Y;

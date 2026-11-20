@@ -19,6 +19,7 @@ internal sealed class Arena
     const int GroundLayer = 3;
 
     internal readonly NV3 Center;
+    internal Crowd Crowd;
     readonly GameObject root;
     readonly Net[] nets = new Net[2]; // 0 red (-X), 1 blue (+X)
 
@@ -30,6 +31,15 @@ internal sealed class Arena
         root.transform.position = Fx.V(center);
         try { Models(); }
         catch (Exception e) { Plugin.Logger.LogError("arena models: " + e); }
+        if (Plugin.Stadium.Value)
+        {
+            // the stadium and its crowd round the pitch (blender/stadium.py): looks only, no colliders (nothing can
+            // get there: the walls and the ceiling keep the ball and Flippy on the pitch)
+            try { FIHSoccer.Models.Spawn("stadium", root.transform); }
+            catch (Exception e) { Plugin.Logger.LogError("stadium: " + e); }
+            try { Crowd = new Crowd(root.transform, center); }
+            catch (Exception e) { Plugin.Logger.LogError("crowd: " + e); Crowd = null; }
+        }
         try { Colliders(); }
         catch (Exception e) { Plugin.Logger.LogError("arena colliders: " + e); }
         Plugin.Logger.LogInfo($"arena built at {center}");
@@ -37,6 +47,8 @@ internal sealed class Arena
 
     internal void Destroy()
     {
+        Crowd?.Destroy();
+        Crowd = null;
         if (root != null) Object.Destroy(root);
     }
 
@@ -154,6 +166,15 @@ internal sealed class Arena
         nets[0]?.Tick(now);
         nets[1]?.Tick(now);
         Led(now);
+        if (Crowd != null)
+        {
+            // the home screen's demo drives the boards itself (KICKOFF row = its kickoff); a match has its phases
+            bool demo = LedOverride >= 0 || !Match.Exists || Match.Arena != this;
+            bool kickoff = demo ? LedOverride == 3 : Match.Phase == Phase.Kickoff;
+            bool live = demo || Match.Phase == Phase.Live;
+            try { Crowd.Tick(kickoff, live); }
+            catch (Exception e) { Plugin.Logger.LogError("crowd: " + e); Crowd.Destroy(); Crowd = null; }
+        }
     }
 
     // ---------------------------------------------------------------- the LED boards
@@ -278,6 +299,25 @@ internal sealed class Arena
     {
         var p = pos - Center;
         return MathF.Abs(p.X) > L / 2f + GoalD + 2f || MathF.Abs(p.Z) > W / 2f + 2f || p.Y > WallH + 3f;
+    }
+
+    /// Somewhere the ball can't be (through a board or wall, under the grass, over the roof): where to put it back
+    /// (just inside, at the same spot along the board) and which way was out.
+    internal bool Stuck(NV3 pos, float r, out NV3 back, out NV3 outward)
+    {
+        var p = pos - Center;
+        var q = p;
+        outward = NV3.Zero;
+        bool inGoal = MathF.Abs(p.Z) < GoalW / 2f + 0.3f && MathF.Abs(p.X) < L / 2f + GoalD + 0.4f && p.Y < GoalH + 0.4f;
+        float inX = L / 2f - r - 0.15f, inZ = W / 2f - r - 0.15f;
+        if (!inGoal && MathF.Abs(p.X) > L / 2f + 0.35f) { q.X = MathF.Sign(p.X) * inX; outward.X = MathF.Sign(p.X); }
+        if (MathF.Abs(p.Z) > W / 2f + 0.35f) { q.Z = MathF.Sign(p.Z) * inZ; outward.Z = MathF.Sign(p.Z); }
+        if (p.Y < -0.1f) { q.Y = r + 0.05f; outward.Y = -1f; }
+        if (p.Y > WallH + 0.5f) { q.Y = WallH - r - 0.6f; outward.Y = 1f; }
+        back = Center + q;
+        if (outward == NV3.Zero) return false;
+        outward = NV3.Normalize(outward);
+        return true;
     }
 
     internal bool Lost(NV3 pos) => (pos - Center).Y < -15f || (pos - Center).Length() > 120f;
