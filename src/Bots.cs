@@ -315,14 +315,20 @@ internal static class Bots
                     }
                 }
                 bool inBox = MathF.Abs(bp.X - ownGoal.X) < 9f && MathF.Abs(bp.Z - C.Z) < 9f && Flat(bv).Length() < 9f;
-                b.Target = inBox ? Behind(b, bp, bv, r, ownGoal + new NV3(att * 30f, 0f, 0f), 0.3f) : home;
+                if (inBox)
+                {
+                    b.Target = Behind(b, bp, bv, r, ownGoal + new NV3(att * 30f, 0f, 0f), 0.3f, out bool through);
+                    if (!through) b.Target = AroundBall(b.Pos, b.Target, bp, r);
+                }
+                else b.Target = AroundBall(b.Pos, home, bp, r);
                 return;
             }
             case 0: // chaser
             {
                 float lead = Math.Clamp(Flat(bp - b.Pos).Length() / Speed[lv], 0f, 0.8f) * (lv >= 2 ? 1f : 0.5f);
                 var aim = oppGoal + new NV3(0f, 0f, b.AimZ);
-                b.Target = Behind(b, bp, bv, r, aim, lead);
+                b.Target = Behind(b, bp, bv, r, aim, lead, out bool through);
+                if (!through) b.Target = AroundBall(b.Pos, b.Target, bp, r);
                 // a header: the ball dropping near, up high
                 if (ballH > 1.9f && ballH < 4.5f && Flat(bp - b.Pos).Length() < 2.6f && bv.Y < 2f && b.Y <= 0f && R() < JumpSkill[lv])
                     b.WantJump = true;
@@ -335,29 +341,61 @@ internal static class Bots
                 var t = attacking ? new NV3(bp.X + att * 8f, C.Y, C.Z + lateral) : ownGoal + Flat(bp - ownGoal) * 0.45f + new NV3(0f, 0f, lateral * 0.5f);
                 t.X = Math.Clamp(t.X, C.X - Arena.L / 2f + 2f, C.X + Arena.L / 2f - 2f);
                 t.Z = Math.Clamp(t.Z, C.Z - Arena.W / 2f + 1.5f, C.Z + Arena.W / 2f - 1.5f);
-                b.Target = t;
+                b.Target = AroundBall(b.Pos, t, bp, r);
                 return;
             }
         }
     }
 
     /// Where to stand to hit the ball towards aim: right behind it, or round it on the near side if the bot is in front.
-    static NV3 Behind(CpuBot b, NV3 bp, NV3 bv, float r, NV3 aim, float lead)
+    /// through: the bot is lined up and runs at the ball. Next to a board the aim turns away from it, so the bot can
+    /// always get behind the ball (it used to get stuck against the board).
+    static NV3 Behind(CpuBot b, NV3 bp, NV3 bv, float r, NV3 aim, float lead, out bool through)
     {
         var C = Match.Center;
+        through = false;
         var pred = bp + Flat(bv) * lead;
         pred.X = Math.Clamp(pred.X, C.X - Arena.L / 2f + 0.5f, C.X + Arena.L / 2f - 0.5f);
         pred.Z = Math.Clamp(pred.Z, C.Z - Arena.W / 2f + 0.5f, C.Z + Arena.W / 2f - 0.5f);
         var toAim = Flat(aim - pred);
         toAim = toAim.LengthSquared() > 0.01f ? NV3.Normalize(toAim) : NV3.UnitX;
+        float room = r + 1.3f;
+        float dz = pred.Z - C.Z, dx = pred.X - C.X;
+        if (MathF.Abs(dz) > Arena.W / 2f - room) toAim = NV3.Normalize(toAim + new NV3(0f, 0f, -MathF.Sign(dz) * 0.9f));
+        if (MathF.Abs(dx) > Arena.L / 2f - room && MathF.Abs(dz) > Arena.GoalW / 2f) toAim = NV3.Normalize(toAim + new NV3(-MathF.Sign(dx) * 0.9f, 0f, 0f));
         var fromBall = Flat(b.Pos - pred);
         float d = fromBall.Length();
         float align = d > 0.01f ? NV3.Dot(-fromBall / d, toAim) : 1f;
         var behind = pred - toAim * (r + 0.75f);
-        if (align > 0.55f || d > 6f) return align > 0.85f && Flat(b.Pos - behind).Length() < 1.6f ? pred + toAim * 1.5f : behind;
+        if (align > 0.8f && Flat(b.Pos - behind).Length() < 1.6f) { through = true; return pred + toAim * 1.5f; }
+        if (align > 0.35f) return behind;
+        // in front of the ball or beside it: to its side first, then behind (AroundBall keeps the path off the ball)
         var perp = new NV3(-toAim.Z, 0f, toAim.X);
         if (NV3.Dot(perp, fromBall) < 0f) perp = -perp;
-        return pred + perp * (r + 1.6f) - toAim * 0.8f;
+        return pred + perp * (r + 1.6f) - toAim * (align < -0.3f ? 0.2f : 0.9f);
+    }
+
+    /// A path to target that doesn't run into the ball: if the straight line passes too close to it, a point beside
+    /// the ball (on the bot's side) instead.
+    static NV3 AroundBall(NV3 from, NV3 target, NV3 ball, float r)
+    {
+        float clear = r + 0.38f + 0.35f; // the ball, the bot's body, a gap
+        var f = Flat(from);
+        var c = Flat(ball);
+        var seg = Flat(target) - f;
+        float len2 = seg.LengthSquared();
+        if (len2 < 0.04f) return target;
+        float t = Math.Clamp(NV3.Dot(c - f, seg) / len2, 0f, 1f);
+        if (t <= 0.02f || t >= 0.98f) return target;
+        if ((f + seg * t - c).Length() >= clear) return target;
+        var perp = NV3.Normalize(new NV3(-seg.Z, 0f, seg.X));
+        if (NV3.Dot(perp, f - c) < 0f) perp = -perp;
+        var w = ball + perp * clear * 1.3f;
+        var C = Match.Center;
+        w.X = Math.Clamp(w.X, C.X - Arena.L / 2f + 0.5f, C.X + Arena.L / 2f - 0.5f);
+        w.Z = Math.Clamp(w.Z, C.Z - Arena.W / 2f + 0.5f, C.Z + Arena.W / 2f - 0.5f);
+        w.Y = target.Y;
+        return w;
     }
 
     static void TryKick(CpuBot b, float now, float att, NV3 ownGoal, NV3 oppGoal)
@@ -380,8 +418,10 @@ internal static class Bots
         toAim = distGoal > 0.01f ? toAim / distGoal : new NV3(att, 0f, 0f);
         bool facing = NV3.Dot(toward, toAim) > 0.2f;
         bool header = b.Y > 0.3f;
+        bool slow = Flat(ball.Vel).Length() < 6f;
         NV3 vel;
         int kind = 0;
+        float cooldown = 0.35f;
         if (facing && distGoal < ShootRange[lv])
         {
             // a shot: arced so it gets there at the height picked (fire / purple shots fly flatter: less arc)
@@ -412,13 +452,17 @@ internal static class Bots
         }
         else
         {
-            // a dribble: a push towards the goal
-            var dir = NV3.Dot(toward, toAim) > -0.2f ? NV3.Normalize(toward + toAim) : toward;
-            vel = dir * (6.5f + 1.6f * lv) + new NV3(0f, 1.2f, 0f);
+            // a dribble (only lined up: no pushing it back the wrong way), calmer and not every moment
+            if (!facing) return;
+            var dir = NV3.Normalize(toward + toAim);
+            vel = dir * (slow ? 7f + 1.5f * lv : 6f + 1.2f * lv) + new NV3(0f, 1.2f, 0f);
+            cooldown = 0.7f;
         }
+        // never through the bot itself: the ball has to go away from it
+        if (NV3.Dot(Flat(vel), toward) < 0.25f * Flat(vel).Length()) return;
         if (header && kind == 0) vel += new NV3(0f, -2f, 0f); // headers go down
         Match.BotKick(vel, bp - toward * r, kind);
-        b.NextKick = now + 0.35f;
+        b.NextKick = now + cooldown;
         b.KickAt = now;
     }
 
