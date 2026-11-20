@@ -28,6 +28,9 @@ internal static unsafe class Net
     [DllImport(Lib)] static extern IntPtr SteamAPI_ISteamFriends_GetFriendPersonaName(IntPtr self, ulong id);
     [DllImport(Lib)] static extern int SteamAPI_ISteamFriends_GetFriendCount(IntPtr self, int flags);
     [DllImport(Lib)] static extern void SteamAPI_ISteamFriends_RequestFriendRichPresence(IntPtr self, ulong id);
+    [DllImport(Lib)] static extern int SteamAPI_ISteamFriends_GetFriendPersonaState(IntPtr self, ulong id);
+    [DllImport(Lib)] static extern void SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog(IntPtr self, ulong lobby);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamMatchmaking_InviteUserToLobby(IntPtr self, ulong lobby, ulong invitee);
     [DllImport(Lib)] static extern ulong SteamAPI_ISteamFriends_GetFriendByIndex(IntPtr self, int index, int flags);
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamFriends_GetFriendGamePlayed(IntPtr self, ulong id, GameInfo* info);
     [DllImport(Lib)] static extern IntPtr SteamAPI_ISteamFriends_GetFriendRichPresence(IntPtr self, ulong id, byte* key);
@@ -67,6 +70,40 @@ internal static unsafe class Net
         }
         catch (Exception e) { Plugin.Logger.LogWarning("friends: " + e.Message); }
         return list;
+    }
+
+    /// Friends online now (Steam's "immediate" friends): the app they're in (0: none) and their lobby.
+    internal static List<(ulong id, ulong app, ulong lobby)> OnlineFriends()
+    {
+        var list = new List<(ulong, ulong, ulong)>();
+        if (friends == IntPtr.Zero) return list;
+        try
+        {
+            int n = SteamAPI_ISteamFriends_GetFriendCount(friends, 4);
+            for (int i = 0; i < n && i < 500; i++)
+            {
+                ulong id = SteamAPI_ISteamFriends_GetFriendByIndex(friends, i, 4);
+                if (id == 0 || SteamAPI_ISteamFriends_GetFriendPersonaState(friends, id) == 0) continue; // offline
+                GameInfo g;
+                bool playing = SteamAPI_ISteamFriends_GetFriendGamePlayed(friends, id, &g);
+                list.Add((id, playing ? g.Game & 0xFFFFFF : 0, playing ? g.Lobby : 0));
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("online friends: " + e.Message); }
+        return list;
+    }
+
+    /// A Steam lobby invite (it shows in the friend's Steam chat and as a notification): no overlay needed.
+    internal static bool InviteToLobby(ulong lobby, ulong friend)
+    {
+        if (matchmaking == IntPtr.Zero || lobby == 0 || friend == 0) return false;
+        try { return SteamAPI_ISteamMatchmaking_InviteUserToLobby(matchmaking, lobby, friend); } catch { return false; }
+    }
+
+    /// Steam's own invite window (only with the Steam overlay on).
+    internal static void InviteDialog(ulong lobby)
+    {
+        if (friends != IntPtr.Zero && lobby != 0) try { SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog(friends, lobby); } catch { }
     }
 
     internal static string FriendRichPresence(ulong id, string key)

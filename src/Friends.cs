@@ -31,7 +31,65 @@ internal static class Friends
     static float nextMark, nextWait, joinAt = -999f;
     static bool logged;
 
-    static string Where => Match.Exists && Match.Joined ? "match" : EHS.PlayerRef.LocalPlayer != null ? "world" : "menu";
+    static string Where => Match.Exists && Match.Joined ? (Match.Phase == Phase.Warmup ? "lobby" : "match") : EHS.PlayerRef.LocalPlayer != null ? "world" : "menu";
+
+    internal sealed class Online
+    {
+        public ulong Id;
+        public string Name = "";
+        public bool InGame, Mod;
+    }
+
+    static readonly List<Online> invitable = new();
+    static readonly HashSet<ulong> sent = new();
+    static float nextInvitable;
+    static ulong invitableLobby;
+
+    /// Friends online to invite to our lobby (not in it already): the ones with FIH Soccer first, then the ones in
+    /// Flipping is Hard, then the rest. Looked up every 3 s at most.
+    internal static List<Online> Invitable(ulong lobby)
+    {
+        float now = Time.unscaledTime;
+        if (now < nextInvitable && lobby == invitableLobby) return invitable;
+        nextInvitable = now + 3f;
+        invitableLobby = lobby;
+        invitable.Clear();
+        if (!Net.Ready()) return invitable;
+        var members = new HashSet<ulong>(Net.LobbyMembers(lobby));
+        foreach (var (id, app, _) in Net.OnlineFriends())
+        {
+            if (members.Contains(id)) continue;
+            bool inGame = app == App;
+            bool mod = inGame && Net.FriendRichPresence(id, "fihsoccer").Length > 0;
+            invitable.Add(new Online { Id = id, Name = Net.Name(id), InGame = inGame, Mod = mod });
+        }
+        invitable.Sort((a, b) =>
+        {
+            int ra = a.Mod ? 2 : a.InGame ? 1 : 0, rb = b.Mod ? 2 : b.InGame ? 1 : 0;
+            return ra != rb ? rb.CompareTo(ra) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
+        return invitable;
+    }
+
+    internal static bool Sent(ulong id) => sent.Contains(id);
+
+    internal static string InviteSignature(ulong lobby)
+    {
+        var sb = new StringBuilder();
+        foreach (var f in Invitable(lobby)) sb.Append(f.Id).Append(f.Mod ? 'm' : f.InGame ? 'g' : 'o').Append(sent.Contains(f.Id) ? 's' : '-');
+        return sb.ToString();
+    }
+
+    /// A Steam invite to our lobby for one friend: it pops up in their Steam, and accepting it brings them here.
+    internal static void InviteFriend(ulong id, string name)
+    {
+        ulong lobby = Net.CurrentLobby();
+        if (lobby == 0) { Ui.Toast("No lobby to invite to: use HOST A MATCH on the home screen"); return; }
+        bool ok = Net.InviteToLobby(lobby, id);
+        Plugin.Logger.LogInfo($"invite to {name}: {(ok ? "sent" : "Steam refused")}");
+        if (ok) { sent.Add(id); Ui.Toast($"Invite sent to {name}: it pops up in their Steam"); }
+        else Ui.Toast($"Steam didn't send the invite to {name}");
+    }
 
     /// Every frame: keep our marks up, remind a joiner what's going on.
     internal static void Tick()
@@ -116,7 +174,7 @@ internal static class Friends
     internal static string Status(Friend f)
     {
         string v = f.Version.Length > 0 && f.Version != Plugin.Version ? $"  ·  has {f.Version}, you {Plugin.Version}" : "";
-        string where = f.Where == "match" ? "in a match" : "waiting";
+        string where = f.Where == "match" ? "in a match" : "waiting for players";
         if (f.Hosting) return $"Hosting  ·  {Math.Max(1, f.Players)} in the lobby  ·  {where}{v}";
         if (f.SoccerLobby) return $"In a soccer lobby  ·  {Math.Max(1, f.Players)} players{v}";
         if (f.Lobby != 0) return "In a lobby" + v;
@@ -147,14 +205,13 @@ internal static class Friends
         }
     }
 
-    /// The game's Steam invite overlay (pick friends to invite to your lobby).
+    /// Steam's invite window, for friends not in the list (it needs the Steam overlay on).
     internal static void Invite()
     {
-        try
-        {
-            if (EHS.Steam.SteamLobbyService.TryGetSteam(out var steam) && steam != null) steam.RequestInviteFriend();
-            else Ui.Toast("Steam isn't ready");
-        }
-        catch (Exception e) { Plugin.Logger.LogWarning("invite: " + e.Message); Ui.Toast("Couldn't open the invite window"); }
+        ulong lobby = Net.CurrentLobby();
+        if (lobby == 0) { Ui.Toast("No lobby to invite to: use HOST A MATCH on the home screen"); return; }
+        Net.InviteDialog(lobby);
+        Ui.Toast("Steam's invite window: Shift+Tab if it didn't open (the Steam overlay must be on)");
+        Plugin.Logger.LogInfo("opened Steam's invite window");
     }
 }

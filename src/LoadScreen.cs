@@ -247,9 +247,14 @@ internal static class LoadScreen
             }
             else if (friends)
             {
-                // hosting: the world is the lobby, and the match starts when the host presses START
-                Done();
-                Ui.Safe(Menu.Open);
+                // hosting: the stadium is the lobby (warming up), and the match starts when the host presses START
+                if (!started)
+                {
+                    started = true;
+                    Ui.Safe(() => Match.Start(true));
+                    readyAt = now + 0.6f;
+                }
+                if ((Match.Exists && Match.Joined && now > readyAt) || since > 6f) { Done(); Ui.Safe(Menu.Open); }
             }
             else if (!Plugin.AutoMatch.Value) Done();
             else

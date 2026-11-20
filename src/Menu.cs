@@ -66,6 +66,7 @@ internal static class Menu
         var sb = new System.Text.StringBuilder();
         sb.Append(lobby).Append(':').Append(Net.LobbyOwner(lobby)).Append(':').Append(Match.Peers.Count);
         foreach (var id in Net.LobbyMembers(lobby)) sb.Append(',').Append(id);
+        if (lobby != 0 && Net.LobbyOwner(lobby) == Net.Me) sb.Append('/').Append(Friends.InviteSignature(lobby));
         return sb.ToString();
     }
 
@@ -110,6 +111,7 @@ internal static class Menu
             else if (hosting) HostLobby(ref ly, lobby, owner);
             else Solo(ref ly);
         }
+        else if (Match.Phase == Phase.Warmup) LobbyPitch(ref ly, lobby, owner, hosting);
         else InMatch(ref ly, lobby, owner, hosting);
 
         float ry = y;
@@ -153,9 +155,81 @@ internal static class Menu
         y += 58f;
         Button("START MATCH", LX, y, LW, 62f, Ui.Accent, Ui.AccentText, StartMatch, 24f);
         y += 74f;
-        Button("Invite friends", LX, y, LW, 46f, Ui.Glass, Color.white, Friends.Invite);
-        y += 62f;
+        InviteList(ref y, lobby);
         LobbyList(ref y, lobby, owner);
+    }
+
+    /// The lobby on the pitch: everyone warms up (no clock, no CPUs) until the host presses START MATCH.
+    static void LobbyPitch(ref float y, ulong lobby, ulong owner, bool hosting)
+    {
+        if (Match.IsHost)
+        {
+            Ui.Label(panel, "YOUR LOBBY", Ui.semiBold, 24f, Ui.Accent, LX, y, LW, 32f).characterSpacing = 3f;
+            y += 34f;
+            Ui.Label(panel, hosting ? "Warm up on the pitch while your friends join. Nothing starts until you press START." : "Warm up on the pitch. You're solo: HOST A MATCH on the home screen to play with friends.",
+                Ui.medium, 16f, Ui.Ink, LX, y, LW, 44f).enableWordWrapping = true;
+            y += 58f;
+            Button("START MATCH", LX, y, LW, 62f, Ui.Accent, Ui.AccentText, () => { Match.StartFromLobby(); Close(); }, 24f);
+            y += 74f;
+        }
+        else WaitBox(ref y, $"Waiting for {Net.Name(Match.Host)}", "Warm up on the pitch: their START begins the match.");
+
+        if (!Match.Joined)
+        {
+            Button("Join RED", LX, y, LW / 2f - 6f, 50f, Arena.Red, Color.white, () => { Match.Join(0); Close(); });
+            Button("Join BLUE", LX + LW / 2f + 6f, y, LW / 2f - 6f, 50f, Arena.Blue, Color.white, () => { Match.Join(1); Close(); });
+            y += 64f;
+        }
+        else
+        {
+            Ui.Section(panel, "YOUR TEAM", LX, y, LW); y += 26f;
+            var team = new Ui.Segmented(panel, LX, y, LW, 42f, new[] { "RED", "BLUE" }, i => Match.SetTeam(i));
+            team.Select(Match.MyTeam);
+            y += 56f;
+        }
+        if (hosting && Match.IsHost) InviteList(ref y, lobby);
+        if (lobby != 0) LobbyList(ref y, lobby, owner);
+        if (Match.Joined)
+        {
+            Button("Back to the world", LX, y, LW, 42f, Ui.Glass, Color.white, Match.Leave);
+            y += 54f;
+        }
+    }
+
+    /// Friends online, with INVITE: a Steam lobby invite each (no overlay needed), plus Steam's own window.
+    static void InviteList(ref float y, ulong lobby)
+    {
+        Ui.Section(panel, "INVITE FRIENDS", LX, y, LW); y += 28f;
+        var list = Friends.Invitable(lobby);
+        int n = 0;
+        foreach (var f in list)
+        {
+            if (n++ >= 5) break;
+            var dot = Ui.At(panel, "Dot", LX, y + 11f, 12f, 12f);
+            Ui.Fill(dot, Ui.circle, f.Mod ? Ui.Accent : f.InGame ? Color.white : Ui.Dim);
+            string tag = f.Mod ? "  <color=#3DFF7A>FIH Soccer</color>" : f.InGame ? "  <alpha=#80>in FIH" : "";
+            var name = Ui.Label(panel, f.Name + tag, Ui.medium, 17f, Ui.Ink, LX + 22f, y, LW - 140f, 34f);
+            name.richText = true;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            bool sent = Friends.Sent(f.Id);
+            ulong id = f.Id;
+            string who = f.Name;
+            Button(sent ? "SENT" : "INVITE", LX + LW - 108f, y + 2f, 108f, 30f, sent ? Ui.Soft : Ui.Accent, sent ? Ui.Dim : Ui.AccentText,
+                () => Friends.InviteFriend(id, who), 15f);
+            y += 38f;
+        }
+        if (list.Count == 0)
+        {
+            Ui.Label(panel, Net.Ready() ? "No friends online right now." : "Waiting for Steam…", Ui.medium, 15f, Ui.Dim, LX, y, LW, 28f);
+            y += 32f;
+        }
+        else if (list.Count > 5)
+        {
+            Ui.Label(panel, $"+{list.Count - 5} more online: use Steam's window", Ui.medium, 14f, Ui.Dim, LX + 22f, y, LW, 24f);
+            y += 26f;
+        }
+        Button("Steam invite window", LX, y + 4f, LW, 36f, Ui.Glass, Color.white, Friends.Invite, 16f);
+        y += 54f;
     }
 
     static void Waiting(ref float y, ulong lobby, ulong owner)
@@ -172,7 +246,7 @@ internal static class Menu
     static void InMatch(ref float y, ulong lobby, ulong owner, bool hosting)
     {
         string host = Match.IsHost ? "Your match" : $"{Net.Name(Match.Host)}'s match";
-        string phase = Match.Phase switch { Phase.Kickoff => "kickoff", Phase.Live => "playing", Phase.Goal => "goal!", _ => "full time" };
+        string phase = Match.Phase switch { Phase.Kickoff => "kickoff", Phase.Live => "playing", Phase.Goal => "goal!", Phase.Warmup => "lobby", _ => "full time" };
         Ui.Label(panel, $"{host}  ·  {phase}", Ui.medium, 17f, Ui.Ink, LX, y, LW, 26f);
         y += 36f;
 
@@ -226,8 +300,8 @@ internal static class Menu
         }
         if (hosting && Match.IsHost)
         {
-            Button("Invite friends", LX, y, LW, 46f, Ui.Glass, Color.white, Friends.Invite);
-            y += 60f;
+            Button("Invite friends (Steam window)", LX, y, LW, 42f, Ui.Glass, Color.white, Friends.Invite, 16f);
+            y += 56f;
         }
 
         Ui.Section(panel, "PLAYERS", LX, y, LW); y += 28f;

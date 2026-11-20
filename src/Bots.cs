@@ -162,7 +162,7 @@ internal static class Bots
     static void Compose()
     {
         int size = Math.Clamp(Plugin.TeamSize.Value, 0, 3);
-        if (Training.Active) size = 0;
+        if (Training.Active || Match.Phase == Phase.Warmup) size = 0; // the lobby: people only
         var people = new int[2];
         if (Match.Joined) people[Match.MyTeam == 0 ? 0 : 1]++;
         foreach (var p in Match.Peers.Values) if (p.Joined) people[p.Team == 0 ? 0 : 1]++;

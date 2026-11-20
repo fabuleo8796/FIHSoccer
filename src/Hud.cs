@@ -75,7 +75,7 @@ internal static class Hud
         var lb2 = Ui.Fill(leave, Ui.rounded, Fx.C(0.06f, 0.07f, 0.1f, 0.85f), true);
         leaveLabel = Ui.Label(leave, "LOBBY", Ui.semiBold, 24f, Color.white, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center);
         leaveLabel.characterSpacing = 4f;
-        Ui.Click(leave.gameObject, lb2, () => { finalDismissed = true; Menu.Open(); }); // stays at the stadium: the menu has the way back
+        Ui.Click(leave.gameObject, lb2, () => { finalDismissed = true; Match.BackToLobby(); Menu.Open(); }); // stays at the stadium: the menu has the way back
         finalPanel.gameObject.SetActive(false);
     }
 
@@ -148,7 +148,7 @@ internal static class Hud
         red.text = Match.ScoreR.ToString();
         blue.text = Match.ScoreB.ToString();
         int t = (int)MathF.Ceiling(Match.TimeLeft);
-        clock.text = $"{t / 60}:{t % 60:00}";
+        clock.text = Match.Phase == Phase.Warmup ? "LOBBY" : $"{t / 60}:{t % 60:00}";
         clock.color = Match.TimeLeft < 30f && Match.Phase == Phase.Live ? Fx.C(1f, 0.4f, 0.35f) : Color.white;
 
         float now = Time.unscaledTime;

@@ -9,7 +9,9 @@ using Object = UnityEngine.Object;
 
 namespace FIHSoccer;
 
-internal enum Phase : byte { Kickoff, Live, Goal, Over }
+/// Warmup: the lobby on the pitch (HOST A MATCH, and after full time): the ball is free, no clock, no CPUs, goals
+/// don't count, until the host presses START MATCH.
+internal enum Phase : byte { Kickoff, Live, Goal, Over, Warmup }
 
 internal sealed class Peer
 {
@@ -82,7 +84,10 @@ internal static class Match
 
     // ---------------------------------------------------------------- local actions
 
-    internal static void Start()
+    internal static void Start() => Start(false);
+
+    /// warmup: the stadium as the lobby (HOST A MATCH): everyone warms up until the host's START MATCH.
+    internal static void Start(bool warmup)
     {
         var me = EHS.PlayerRef.LocalPlayer;
         if (me == null) { Ui.Toast("Get into a level first"); return; }
@@ -93,9 +98,10 @@ internal static class Match
         ScoreR = ScoreB = 0;
         Ball.Owner = Me;
         Join(Teams().red <= Teams().blue ? 0 : 1);
-        SetPhase(Phase.Kickoff, LoadScreen.Showing ? 9999f : 3f); // behind the loading screen it waits for it to lift
+        if (warmup) SetPhase(Phase.Warmup, 99999f);
+        else SetPhase(Phase.Kickoff, LoadScreen.Showing ? 9999f : 3f); // behind the loading screen it waits for it to lift
         SendMatch();
-        Plugin.Logger.LogInfo($"started match {Id} ({Minutes} min, {BallSizeNames[BallSizeIndex]} ball)");
+        Plugin.Logger.LogInfo($"started match {Id} ({Minutes} min, {BallSizeNames[BallSizeIndex]} ball){(warmup ? ", warming up in the lobby" : "")}");
     }
 
     static void Create(int id, ulong host, NV3 center, int minutes, int ballSize)
@@ -158,7 +164,7 @@ internal static class Match
     /// The kickoff again (host): after the loading screen, so the countdown is seen.
     internal static void Kickoff()
     {
-        if (!Exists || !IsHost || Phase == Phase.Over) return;
+        if (!Exists || !IsHost || Phase == Phase.Over || Phase == Phase.Warmup) return;
         // a fresh start: nothing that happened behind the loading screen counts
         ScoreR = ScoreB = 0;
         LastScorer = -1;
@@ -190,6 +196,30 @@ internal static class Match
         Hud.ClearFinal();
         SetPhase(Phase.Kickoff, 3f);
         Plugin.Logger.LogInfo("match restarted");
+    }
+
+    /// START MATCH in the lobby (host): everyone to their side, kickoff.
+    internal static void StartFromLobby()
+    {
+        if (!Exists) { Start(); return; }
+        if (!IsHost) return;
+        Restart();
+        Plugin.Logger.LogInfo("the host started the match from the lobby");
+    }
+
+    /// Back to the lobby on the pitch (host): after full time, or the LOBBY button.
+    internal static void BackToLobby()
+    {
+        if (!Exists || !IsHost || Phase == Phase.Warmup) return;
+        ScoreR = ScoreB = 0;
+        LastScorer = -1;
+        TimeLeft = Minutes * 60f;
+        Ball.Owner = Me;
+        Ball.KickSeq += 2;
+        Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
+        SetPhase(Phase.Warmup, 99999f);
+        SendMatch();
+        SendBall(true, 0f);
     }
 
     internal static void Join(int team)
@@ -264,7 +294,7 @@ internal static class Match
     {
         // the full-time screen (REMATCH / LOBBY): everyone stays at the stadium until the host's rematch, or until
         // they choose to go back to the world (the soccer menu)
-        SetPhase(Phase.Over, 99999f);
+        SetPhase(Phase.Over, IsHost ? 15f : 99999f); // then the host takes everyone back to the lobby on the pitch
         Sfx.Play("whistlelong", 0.9f);
         Ball?.Freeze(true);
         Hud.Final(ScoreR, ScoreB);
@@ -304,6 +334,7 @@ internal static class Match
         Phase = p;
         PhaseEnd = Now + seconds;
         if (Ball != null) Ball.Freeze(p == Phase.Kickoff || p == Phase.Over); // after a goal it flies on into the net
+        if (p == Phase.Warmup) Hud.ClearFinal();
         if (p == Phase.Kickoff) { Hud.Countdown(PhaseEnd); if (IsHost) Bots.ToSpawn(); }
         Notify();
     }
@@ -340,7 +371,7 @@ internal static class Match
         catch (Exception e) { Plugin.Logger.LogError("bots: " + e); Bots.Clear(); }
         if (!Exists || Ball == null) return;
         var me = EHS.PlayerRef.LocalPlayer;
-        if (Joined && Phase == Phase.Live && Ball.TryKick(me, Now))
+        if (Joined && (Phase == Phase.Live || Phase == Phase.Warmup) && Ball.TryKick(me, Now))
         {
             SendBall(true, Ball.Pack(Ball.LastHitSpeed, Ball.Now() < Ball.ShotUntil ? Ball.Shot : 0));
             if (Ball.Shot >= Ball.FireShot && Ball.Now() < Ball.ShotUntil) Stats.Add(ref Stats.FireShots);
@@ -349,10 +380,17 @@ internal static class Match
         Arena.NetTouch(Ball, Now);
         Ball.Fly(Now);
         // the reference game calls goals and rescues a lost ball
-        if (Ball.Owner == Me && Phase == Phase.Live)
+        if (Ball.Owner == Me && (Phase == Phase.Live || Phase == Phase.Warmup))
         {
             int s = Arena.Scored(Ball.Pos, Ball.Radius);
-            if (s >= 0)
+            if (s >= 0 && Phase == Phase.Warmup)
+            {
+                // warming up: a goal doesn't count, the ball comes back to the middle
+                Ball.Burst(Ball.Pos, s == 0 ? Arena.Red : Arena.Blue, 50, 9f);
+                Sfx.Play("horn", 0.25f);
+                ResetBall();
+            }
+            else if (s >= 0)
             {
                 if (s == 0) ScoreR++; else ScoreB++;
                 Broadcast(w => { w.Write(MGoal); w.Write(Id); w.Write((byte)s); w.Write(ScoreR); w.Write(ScoreB); }, true);
@@ -374,6 +412,7 @@ internal static class Match
         float now = Now;
         Lobby(now);
         Receive(now);
+        PendingJoin();
         if (!Exists) return;
         Ball?.IgnorePlayers();
         Ball?.Tick(Time.deltaTime, now, cam);
@@ -411,8 +450,9 @@ internal static class Match
                     Ball.Burst(Arena.BallStart, Color.white, 30, 6f);
                     break;
                 case Phase.Over:
-                    Cleanup(true);
-                    return;
+                    if (IsHost) BackToLobby(); // everyone stays at the stadium: the lobby on the pitch
+                    else PhaseEnd = Now + 99999f;
+                    break;
             }
         }
         if (Ball != null && Ball.Owner == Me && now >= nextBall) { nextBall = now + 0.05f; SendBall(false, 0f); }
@@ -563,7 +603,9 @@ internal static class Match
                 lastHostMsg = now;
                 Minutes = minutes;
                 if (size != BallSizeIndex) { BallSizeIndex = size; Ball.Resize(BallSizes[size]); }
-                TimeLeft = left; ScoreR = Math.Max(ScoreR, sr); ScoreB = Math.Max(ScoreB, sb);
+                TimeLeft = left;
+                if (phase == Phase.Warmup) { ScoreR = sr; ScoreB = sb; } // the lobby: the score is back to 0 - 0
+                else { ScoreR = Math.Max(ScoreR, sr); ScoreB = Math.Max(ScoreB, sb); }
                 if (phase != Phase && phase != Phase.Goal)
                 {
                     if (phase == Phase.Over) Over();
@@ -571,13 +613,7 @@ internal static class Match
                 }
                 if (fresh)
                 {
-                    if (!Joined && phase != Phase.Over && AutoJoin(host))
-                    {
-                        var (tr, tb) = Teams();
-                        Join(tr <= tb ? 0 : 1);
-                        Menu.Close();
-                        Ui.Toast($"⚽ {Net.Name(host)} started the match: you're in!");
-                    }
+                    if (!Joined && phase != Phase.Over && AutoJoin(host)) pendingJoin = true; // in as soon as our Flippy is there
                     else Ui.Toast($"⚽ {Net.Name(host)} started a soccer match! {Ui.KeyName(Plugin.MenuKey.Value)} to join");
                 }
                 Notify();
@@ -633,7 +669,23 @@ internal static class Match
 
     /// The lobby host's match (or one we joined them for, from JOIN FRIENDS): their START puts us straight in.
     static bool AutoJoin(ulong host) =>
-        host != Me && EHS.PlayerRef.LocalPlayer != null && (Friends.AutoJoinHost || (lobby != 0 && Net.LobbyOwner(lobby) == host));
+        host != Me && (Friends.AutoJoinHost || (lobby != 0 && Net.LobbyOwner(lobby) == host));
+
+    static bool pendingJoin;
+
+    /// The lobby host's match came in: join it once Flippy is in the world (the loading screen joins by itself).
+    static void PendingJoin()
+    {
+        if (!pendingJoin) return;
+        if (!Exists || Joined || Phase == Phase.Over) { pendingJoin = false; return; }
+        if (EHS.PlayerRef.LocalPlayer == null || LoadScreen.Showing) return;
+        pendingJoin = false;
+        var (tr, tb) = Teams();
+        Join(tr <= tb ? 0 : 1);
+        Menu.Close();
+        Ui.Toast(Phase == Phase.Warmup ? $"⚽ You're in {Net.Name(Host)}'s lobby on the pitch: warm up!" : $"⚽ {Net.Name(Host)} started the match: you're in!");
+        Plugin.Logger.LogInfo("joined the lobby host's match by itself");
+    }
 
     /// Modded players in the lobby with their team, for the menu and the markers.
     internal static IEnumerable<(string name, int team, bool joined, int owner)> Players()
