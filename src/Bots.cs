@@ -42,6 +42,31 @@ internal static class Bots
     static float nextCompose, nextRoles;
 
     internal static int Level => Math.Clamp(Plugin.CpuLevel.Value, 0, 3);
+
+    static float flippyHeight = -1f;
+
+    /// How tall your Flippy is (its body's collider), so the CPU players match it; 1.4 m if it can't be measured.
+    internal static float FlippyHeight
+    {
+        get
+        {
+            if (flippyHeight > 0f) return flippyHeight;
+            float h = 1.4f;
+            try
+            {
+                var me = EHS.PlayerRef.LocalPlayer;
+                var c = me != null ? me.playerCollider : null;
+                if (c != null)
+                {
+                    var size = c.bounds.size;
+                    float m = MathF.Max(size.x, MathF.Max(size.y, size.z));
+                    if (m > 0.5f && m < 4f) { h = m; flippyHeight = m; }
+                }
+            }
+            catch { }
+            return h;
+        }
+    }
     static float R() => (float)rnd.NextDouble();
     static NV3 Flat(NV3 v) => new(v.X, 0f, v.Z);
     internal static int Count(int team) { int n = 0; foreach (var b in All) if (b.Team == team) n++; return n; }
@@ -532,8 +557,11 @@ internal sealed class CpuBot
     readonly GameObject go;
     readonly Rigidbody rb;
     readonly Transform model, gem;
-    readonly MeshRenderer bodyR, armsR;
-    readonly MeshFilter armsF;
+    MeshRenderer bodyR, armsR;
+    MeshFilter armsF;
+    bool dressed;          // wearing Muddy (the game's own look) instead of the phone
+    float nextDress, gemY = 2.05f;
+    readonly List<GameObject> skin = new();
     internal readonly int Team, Index;
     internal NV3 Pos, Vel, Target;
     internal float Y, Vy, Yaw, NextThink, NextKick, KickAt = -9f, AimZ, ShotSeen = -9f;
@@ -565,8 +593,11 @@ internal sealed class CpuBot
         var m = new GameObject("Model");
         m.transform.SetParent(go.transform, false);
         model = m.transform;
-        bodyR = Part("Body", model, Bots.Body[team], out _);
-        armsR = Part("Arms", model, Bots.Arms[team, 0], out armsF);
+        if (!Dress())
+        {
+            bodyR = Part("Body", model, Bots.Body[team], out _);
+            armsR = Part("Arms", model, Bots.Arms[team, 0], out armsF);
+        }
         var g = new GameObject("Gem");
         g.transform.SetParent(go.transform, false);
         g.AddComponent<MeshFilter>().sharedMesh = Bots.GemMesh;
@@ -576,6 +607,19 @@ internal sealed class CpuBot
         gem = g.transform;
         gem.localScale = Fx.V(0.9f, 0.9f, 0.9f);
         AimZ = (float)new System.Random().NextDouble() * 4f - 2f;
+    }
+
+    /// Muddy's look from the game (GameSkins), Flippy's size; the phone parts go away. False while it isn't there.
+    bool Dress()
+    {
+        if (dressed || !GameSkins.Wanted) return dressed;
+        float h = Bots.FlippyHeight;
+        if (!GameSkins.Dress(model, h, skin)) return false;
+        dressed = true;
+        gemY = h + 0.55f;
+        if (bodyR != null) { Object.Destroy(bodyR.gameObject); bodyR = null; }
+        if (armsR != null) { Object.Destroy(armsR.gameObject); armsR = null; armsF = null; }
+        return true;
     }
 
     static MeshRenderer Part(string name, Transform parent, Mesh mesh, out MeshFilter filter)
@@ -650,14 +694,21 @@ internal sealed class CpuBot
         if (k < 0.3f) lean += MathF.Sin(k / 0.3f * MathF.PI) * 38f;
         model.localPosition = Fx.V(0f, h, 0f);
         model.localRotation = Quaternion.Euler(lean, Yaw, 0f);
-        gem.localPosition = Fx.V(0f, 2.05f + 0.08f * MathF.Sin(now * 3f + Index), 0f);
+        gem.localPosition = Fx.V(0f, gemY + 0.08f * MathF.Sin(now * 3f + Index), 0f);
         gem.localRotation = Quaternion.Euler(0f, now * 120f % 360f, 0f);
+        if (!dressed && now > nextDress) { nextDress = now + 1f; Dress(); } // Muddy turned up after this bot was made
+        if (dressed)
+        {
+            // Muddy has no arms: celebrating is a happy spin while it jumps
+            if (Happy) model.localRotation = Quaternion.Euler(lean, Yaw + (now * 360f) % 360f, 0f);
+            return;
+        }
         int p = ArmsUp ? (((int)(now * 4f + Index)) & 1) == 0 ? 1 : 2 : 0;
-        if (p != pose) { armsF.sharedMesh = Bots.Arms[Team, p]; pose = p; }
-        if (Happy != happyShown)
+        if (p != pose && armsF != null) { armsF.sharedMesh = Bots.Arms[Team, p]; pose = p; }
+        if (Happy != happyShown && bodyR != null)
         {
             bodyR.sharedMaterial = Happy ? Bots.Cheer : Bots.Calm;
-            armsR.sharedMaterial = bodyR.sharedMaterial;
+            if (armsR != null) armsR.sharedMaterial = bodyR.sharedMaterial;
             happyShown = Happy;
         }
     }
