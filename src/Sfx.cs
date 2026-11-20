@@ -11,7 +11,9 @@ namespace FIHSoccer;
 
 /// The soccer sounds, made by the mod itself (synthesised into small WAV files in BepInEx/cache/FIHSoccer, no
 /// recordings) and played through the game's own FMOD (its core system, from FMODUnity.RuntimeManager), because the
-/// game's audio is FMOD only. World sounds get quieter with distance from the camera.
+/// game's audio is FMOD only. World sounds get quieter with distance from the camera. The WAVs are made on a
+/// background thread at launch (once per version: they're kept), so nothing hitches; everything sits under a master
+/// gain, so the soccer sounds stay under the game's own.
 internal static unsafe class Sfx
 {
     const string Lib = "fmodstudio"; // the game's FMOD; its core API is in the same DLL (FMOD5_* exports)
@@ -27,7 +29,35 @@ internal static unsafe class Sfx
     static readonly Dictionary<string, IntPtr> loops = new();
 
     static IntPtr system;
-    static bool off, written;
+    static bool off;
+    static volatile bool written, writing;
+    static volatile string note;
+    const float Master = 0.6f; // 0.8.0: everything quieter, under the game's own sounds
+
+    /// At launch: the WAVs, made on a background thread (pure maths and files, no Unity), unless this version's are there.
+    internal static void Prepare()
+    {
+        if (written || writing) return;
+        writing = true;
+        string folder = Folder, stamp = Path.Combine(Folder, "version.txt");
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (!File.Exists(stamp) || File.ReadAllText(stamp) != Plugin.Version)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    Synth.WriteAll(folder);
+                    File.WriteAllText(stamp, Plugin.Version);
+                    note = $"sounds made in {sw.ElapsedMilliseconds} ms"; // logged on the main thread
+                }
+                written = true;
+            }
+            catch (Exception e) { note = "making the sounds failed: " + e.Message; written = true; }
+        });
+    }
+
+    internal static bool IsReady => system != IntPtr.Zero || (written && Ready());
     static float nextTry;
     static readonly Dictionary<string, IntPtr> sounds = new();
     static readonly Dictionary<string, float> lastPlayed = new();
@@ -39,10 +69,11 @@ internal static unsafe class Sfx
     {
         if (system != IntPtr.Zero) return true;
         if (off || Time.unscaledTime < nextTry) return false;
-        nextTry = Time.unscaledTime + 2f;
+        if (!written) { Prepare(); return false; } // still being made
+        if (note != null) { Plugin.Logger.LogInfo(note); note = null; }
+        nextTry = Time.unscaledTime + 0.5f;
         try
         {
-            if (!written) { Synth.WriteAll(Folder); written = true; }
             system = FMODUnity.RuntimeManager.CoreSystem.handle;
             if (system != IntPtr.Zero) Plugin.Logger.LogInfo("sounds ready (the game's FMOD)");
         }
@@ -71,7 +102,7 @@ internal static unsafe class Sfx
     /// starts again if FMOD dropped the channel.
     internal static void Loop(string name, float volume)
     {
-        float v = volume * Plugin.SoundVolume.Value;
+        float v = volume * Plugin.SoundVolume.Value * Master;
         loops.TryGetValue(name, out var ch);
         if (v <= 0.003f)
         {
@@ -99,7 +130,7 @@ internal static unsafe class Sfx
     /// A sound at full position-free volume (UI, horn, whistle). gap: the shortest time between two of the same.
     internal static void Play(string name, float volume = 1f, float pitch = 1f, float gap = 0.04f)
     {
-        float v = volume * Plugin.SoundVolume.Value;
+        float v = volume * Plugin.SoundVolume.Value * Master;
         if (v <= 0.005f || !Ready()) return;
         float now = Time.unscaledTime;
         if (lastPlayed.TryGetValue(name, out var t) && now - t < gap) return;
@@ -138,26 +169,33 @@ internal static unsafe class Sfx
     internal static float Vary(float amount = 0.08f) => 1f + ((float)rnd.NextDouble() * 2f - 1f) * amount;
 }
 
-/// The recipes: every sound is maths (sines, filtered noise, envelopes), rendered once at 32 kHz into mono WAVs.
+/// The recipes: every sound is maths (sines, filtered noise, envelopes), rendered once at 32 kHz into mono WAVs. The
+/// ones on the pitch go through a stadium echo (a small Schroeder reverb: the stands throw the sound back).
 internal static class Synth
 {
     const int Rate = 32000;
-    static readonly System.Random rnd = new(7);
+    static System.Random rnd = new(7);
 
     internal static void WriteAll(string folder)
     {
         Directory.CreateDirectory(folder);
+        rnd = new System.Random(7);
         void W(string name, float[] s) => Wav(Path.Combine(folder, name + ".wav"), s);
-        W("kick", Kick(false));
-        W("kickhard", Kick(true));
-        W("bounce", Bounce());
-        W("post", Post());
-        W("net", Net());
-        W("whistle", Whistle(0.42f));
-        W("whistlelong", Whistle(1.15f));
-        W("beep", Beep(880f, 0.14f));
-        W("go", Beep(1320f, 0.42f));
-        W("horn", Horn());
+        W("kick", Room(Kick(false), 0.16f, 0.9f));
+        W("kickhard", Room(Kick(true), 0.2f, 1.2f));
+        W("bounce", Room(Bounce(), 0.12f, 0.7f));
+        W("post", Room(Post(), 0.2f, 1.2f));
+        W("net", Room(Net(), 0.1f, 0.6f));
+        W("whistle", Room(Whistle(0.42f), 0.22f, 1.2f));
+        W("whistlelong", Room(Whistle(1.15f), 0.22f, 1.4f));
+        W("beep", Room(Beep(880f, 0.14f), 0.12f, 0.6f));
+        W("go", Room(Beep(1320f, 0.42f), 0.15f, 0.9f));
+        W("horn", Room(Horn(), 0.25f, 1.6f));
+        W("intro_riser", Room(Riser(2.25f), 0.18f, 0.8f));
+        W("intro_hit", Room(Hit(), 0.38f, 2.6f));
+        W("intro_sting", Room(Sting(), 0.3f, 2.2f));
+        W("intro_whoosh", Room(Streak(), 0.2f, 1f));
+        W("intro_shine", Room(Shine(), 0.3f, 1.4f));
         W("cheer", Cheer());
         W("whoosh", Whoosh(0.35f));
         W("wipe", Whoosh(0.6f));
@@ -177,8 +215,51 @@ internal static class Synth
     {
         var s = new float[(int)(seconds * Rate)];
         for (int i = 0; i < s.Length; i++) s[i] = f(i / (float)Rate);
-        Normalize(s, 0.9f);
+        Normalize(s, 0.8f);
         return s;
+    }
+
+    /// The stadium echo: four damped combs and two all-passes after a short pre-delay (the stands), mixed under the dry
+    /// sound; tail seconds of room are added at the end.
+    static float[] Room(float[] dry, float wet, float tail)
+    {
+        int n = dry.Length + (int)(tail * Rate);
+        var o = new float[n];
+        int pre = (int)(0.021f * Rate);
+        int[] combLen = { (int)(0.0297f * Rate), (int)(0.0371f * Rate), (int)(0.0411f * Rate), (int)(0.0437f * Rate) };
+        float g = MathF.Pow(10f, -3f * 0.0386f / MathF.Max(0.3f, tail)); // the combs ring for about `tail` seconds
+        var combs = new float[4][];
+        var idx = new int[4];
+        var damp = new float[4];
+        for (int c = 0; c < 4; c++) combs[c] = new float[combLen[c]];
+        int[] apLen = { (int)(0.005f * Rate), (int)(0.0017f * Rate) };
+        var aps = new[] { new float[apLen[0]], new float[apLen[1]] };
+        var apIdx = new int[2];
+        for (int i = 0; i < n; i++)
+        {
+            float x = i - pre >= 0 && i - pre < dry.Length ? dry[i - pre] : 0f;
+            float acc = 0f;
+            for (int c = 0; c < 4; c++)
+            {
+                float y = combs[c][idx[c]];
+                damp[c] += (y - damp[c]) * 0.45f; // the far stands swallow the highs
+                combs[c][idx[c]] = x + damp[c] * g;
+                idx[c] = (idx[c] + 1) % combLen[c];
+                acc += y;
+            }
+            acc *= 0.25f;
+            for (int a = 0; a < 2; a++)
+            {
+                float buf = aps[a][apIdx[a]];
+                float y = -acc * 0.7f + buf;
+                aps[a][apIdx[a]] = acc + buf * 0.7f;
+                apIdx[a] = (apIdx[a] + 1) % apLen[a];
+                acc = y;
+            }
+            o[i] = (i < dry.Length ? dry[i] : 0f) + acc * wet * 2.2f;
+        }
+        Normalize(o, 0.8f);
+        return o;
     }
 
     static void Normalize(float[] s, float peak)
@@ -212,17 +293,24 @@ internal static class Synth
 
     static float[] Kick(bool hard)
     {
-        float phase = 0f;
-        var slap = new Noise(3200f, 500f);
-        var crack = new Noise(9000f, 2500f);
-        var air = new Noise(1500f);
-        return Make(hard ? 0.5f : 0.22f, t =>
+        float phase = 0f, sub = 0f;
+        var slap = new Noise(4200f, 900f);
+        var leather = new Noise(1600f, 380f);
+        var crack = new Noise(9000f, 2800f);
+        var air = new Noise(1500f, 200f);
+        return Make(hard ? 0.55f : 0.24f, t =>
         {
-            float f = 48f + 95f * MathF.Exp(-t * 30f);
+            float f = 58f + 120f * MathF.Exp(-t * 42f);
             phase += 2f * MathF.PI * f / Rate;
-            float body = MathF.Sin(phase) * MathF.Exp(-t * 22f);
-            float s = body + slap.Next() * 1.6f * MathF.Exp(-t * 55f) + N() * 0.35f * MathF.Exp(-t * 420f);
-            if (hard) s += crack.Next() * 2.2f * MathF.Exp(-t * 90f) + air.Next() * 2.5f * t * MathF.Exp(-t * 7f);
+            float body = MathF.Tanh(1.6f * MathF.Sin(phase)) * MathF.Exp(-t * 26f);
+            float s = body * 1.1f + slap.Next() * 1.4f * MathF.Exp(-t * 80f) + leather.Next() * 1.2f * MathF.Exp(-t * 38f)
+                      + N() * 0.45f * MathF.Exp(-t * 600f);
+            if (hard)
+            {
+                sub += 2f * MathF.PI * (42f + 30f * MathF.Exp(-t * 18f)) / Rate;
+                s += MathF.Sin(sub) * 0.9f * MathF.Exp(-t * 9f) + crack.Next() * 1.8f * MathF.Exp(-t * 110f)
+                     + air.Next() * 2.2f * t * MathF.Exp(-t * 8f);
+            }
             return s;
         });
     }
@@ -253,15 +341,17 @@ internal static class Synth
 
     static float[] Whistle(float seconds)
     {
-        float phase = 0f;
-        var breath = new Noise(6000f, 2000f);
+        float phase = 0f, pea = 0f;
+        var breath = new Noise(7000f, 2400f);
+        var flutter = new Noise(55f);
         return Make(seconds, t =>
         {
-            float f = 2850f + 40f * MathF.Sin(2f * MathF.PI * 28f * t);
+            pea += (flutter.Next() * 40f - pea) * 0.02f; // the pea rattling: an uneven wobble
+            float f = 2900f + 55f * MathF.Sin(2f * MathF.PI * 31f * t) + 900f * pea * 0.05f;
             phase += 2f * MathF.PI * f / Rate;
-            float env = MathF.Min(1f, t / 0.03f) * MathF.Min(1f, (seconds - t) / 0.08f);
-            float trill = 0.75f + 0.25f * MathF.Sin(2f * MathF.PI * 34f * t);
-            return (MathF.Sin(phase) * trill + breath.Next() * 0.6f) * env;
+            float env = MathF.Min(1f, t / 0.02f) * MathF.Min(1f, (seconds - t) / 0.07f) * (1f + 0.15f * MathF.Exp(-t * 12f));
+            float trill = 0.62f + 0.38f * MathF.Abs(MathF.Sin(2f * MathF.PI * 33f * t + pea));
+            return (MathF.Sin(phase) * trill + 0.18f * MathF.Sin(2f * phase) * trill + breath.Next() * 0.45f) * env;
         });
     }
 
@@ -270,18 +360,125 @@ internal static class Synth
 
     static float[] Horn()
     {
-        float p1 = 0f, p2 = 0f, lp = 0f;
-        return Make(1.4f, t =>
+        float[] f = { 233.1f, 293.7f, 349.2f, 466.2f };
+        var p = new float[f.Length];
+        float lp = 0f, bp = 0f;
+        return Make(1.5f, t =>
         {
-            float rise = 1f - 0.04f * MathF.Exp(-t * 20f);
-            p1 = (p1 + 311f * rise / Rate) % 1f;
-            p2 = (p2 + 370f * rise / Rate) % 1f;
-            float saw = (p1 * 2f - 1f) + (p2 * 2f - 1f);
-            lp += (saw - lp) * 0.35f;
-            float env = MathF.Min(1f, t / 0.04f) * MathF.Min(1f, (1.4f - t) / 0.2f);
-            return lp * env;
+            float rise = 1f - 0.05f * MathF.Exp(-t * 16f);
+            float wob = 1f + 0.004f * MathF.Sin(2f * MathF.PI * 5.5f * t);
+            float saw = 0f;
+            for (int i = 0; i < f.Length; i++) { p[i] = (p[i] + f[i] * rise * wob * (1f + i * 0.0015f) / Rate) % 1f; saw += (p[i] * 2f - 1f) * (i == 3 ? 0.5f : 1f); }
+            // a resonant low-pass: brassy
+            float cut = 0.18f + 0.06f * MathF.Exp(-t * 6f);
+            bp += (saw - lp - bp * 0.55f) * cut;
+            lp += bp * cut;
+            float env = MathF.Min(1f, t / 0.035f) * MathF.Min(1f, (1.5f - t) / 0.25f);
+            return MathF.Tanh(lp * 0.8f) * env;
         });
     }
+
+    // ---------------------------------------------------------------- the intro
+
+    /// A rising sweep into the logo: noise opening up, three octaves of a gliding tone, a tremolo speeding up.
+    static float[] Riser(float seconds)
+    {
+        var p = new float[3];
+        float lp = 0f;
+        return Make(seconds, t =>
+        {
+            float k = t / seconds;
+            float cut = 300f * MathF.Pow(20f, k);
+            float a = 1f - MathF.Exp(-2f * MathF.PI * cut / Rate);
+            lp += (N() - lp) * a;
+            float tone = 0f;
+            for (int i = 0; i < 3; i++)
+            {
+                float f = 110f * MathF.Pow(2f, i) * MathF.Pow(2f, k * 1.5f);
+                p[i] += 2f * MathF.PI * f / Rate;
+                tone += MathF.Sin(p[i]) * (i == 1 ? 0.6f : 0.35f);
+            }
+            float trem = 0.7f + 0.3f * MathF.Sin(2f * MathF.PI * (4f + 18f * k * k) * t);
+            float env = k * k * (1f - MathF.Pow(MathF.Max(0f, k - 0.97f) / 0.03f, 2f));
+            return (lp * 1.4f + tone * 0.5f) * trem * env;
+        });
+    }
+
+    /// The logo hit: a deep boom dropping in pitch, a burst of air, a metal shimmer.
+    static float[] Hit()
+    {
+        float sub = 0f;
+        var burst = new Noise(2200f, 60f);
+        float[] metal = { 1210f, 1893f, 3107f, 4410f };
+        return Make(2.2f, t =>
+        {
+            sub += 2f * MathF.PI * (34f + 46f * MathF.Exp(-t * 7f)) / Rate;
+            float boom = MathF.Tanh(2.2f * MathF.Sin(sub)) * MathF.Exp(-t * 1.9f);
+            float air = burst.Next() * 2.4f * MathF.Exp(-t * 9f);
+            float shimmer = 0f;
+            for (int i = 0; i < metal.Length; i++) shimmer += MathF.Sin(2f * MathF.PI * metal[i] * t + i) * MathF.Exp(-t * (2.2f + i));
+            return boom * 1.3f + air + shimmer * 0.12f + N() * 0.6f * MathF.Exp(-t * 300f);
+        });
+    }
+
+    /// The sting: a brass chord stab (C major, detuned saws, a filter that opens and closes), a timpani under it.
+    static float[] Sting()
+    {
+        float[] notes = { 130.8f, 196f, 261.6f, 329.6f, 392f, 523.3f };
+        var ph = new float[notes.Length * 3];
+        float lp = 0f, bp = 0f, timp = 0f;
+        return Make(2.1f, t =>
+        {
+            float saw = 0f;
+            for (int n = 0; n < notes.Length; n++)
+                for (int d = 0; d < 3; d++)
+                {
+                    int i = n * 3 + d;
+                    ph[i] = (ph[i] + notes[n] * (1f + (d - 1) * 0.004f) * (1f + 0.003f * MathF.Sin(2f * MathF.PI * 5f * t)) / Rate) % 1f;
+                    saw += ph[i] * 2f - 1f;
+                }
+            saw /= notes.Length * 1.5f;
+            float open = 0.05f + 0.32f * MathF.Exp(-t * 3.5f) + 0.08f * MathF.Min(1f, t / 0.02f);
+            bp += (saw - lp - bp * 0.4f) * open;
+            lp += bp * open;
+            float env = MathF.Min(1f, t / 0.018f) * (t < 0.55f ? 1f : MathF.Exp(-(t - 0.55f) * 2.6f));
+            timp += 2f * MathF.PI * (98f + 40f * MathF.Exp(-t * 25f)) / Rate;
+            float drum = MathF.Sin(timp) * MathF.Exp(-t * 4f) * 0.9f;
+            return MathF.Tanh(lp * 1.6f) * env + drum;
+        });
+    }
+
+    /// The light streak flying across: a fast band of air sweeping up then down.
+    static float[] Streak()
+    {
+        float lp = 0f, lp2 = 0f;
+        return Make(0.95f, t =>
+        {
+            float k = t / 0.95f;
+            float cut = 600f + 7000f * MathF.Sin(MathF.PI * MathF.Min(1f, k * 1.3f));
+            float a = 1f - MathF.Exp(-2f * MathF.PI * cut / Rate);
+            float b = 1f - MathF.Exp(-2f * MathF.PI * cut * 0.25f / Rate);
+            float n = N();
+            lp += (n - lp) * a;
+            lp2 += (lp - lp2) * b;
+            return (lp - lp2) * MathF.Pow(MathF.Sin(MathF.PI * k), 1.5f);
+        });
+    }
+
+    /// A bright sparkle when the name shines: a few high bell partials, ringing.
+    static float[] Shine() => Make(1.6f, t =>
+    {
+        float s = 0f;
+        float[] f = { 2093f, 2637f, 3136f, 4186f, 5274f };
+        for (int i = 0; i < f.Length; i++)
+        {
+            float t0 = i * 0.045f;
+            if (t < t0) continue;
+            float tt = t - t0;
+            s += MathF.Sin(2f * MathF.PI * f[i] * tt) * MathF.Exp(-tt * (3f + i * 0.8f)) * MathF.Min(1f, tt / 0.003f);
+        }
+        return s;
+    });
 
     static float[] Cheer()
     {

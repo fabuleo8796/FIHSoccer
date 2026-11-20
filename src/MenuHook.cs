@@ -76,7 +76,7 @@ internal static class MenuHook
         if (!reported) { reported = true; Report(); }
         if (home == null) Plugin.Logger.LogWarning("main menu: no home panel found, keeping the classic menu");
         LoadScreen.Cancel(); // back from a game (or a load that failed)
-        if (Soccer) { MenuScene.Enter(); HomeUI.Show(); }
+        if (Soccer) { MenuScene.Enter(); HomeUI.Show(); Intro.Maybe(); }
         Plugin.Logger.LogInfo($"main menu: {(Soccer ? "FIH Soccer home screen" : "classic menu")} (play {Found(Play)}, join {Found(Join)}, customize {Found(Customize)}, settings {Found(Settings)}, exit {Found(Exit)}, {Others.Count} more)");
     }
 

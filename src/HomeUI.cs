@@ -55,6 +55,12 @@ internal static class HomeUI
         Refresh();
     }
 
+    /// The column's slide-in again (after the intro covered it).
+    internal static void Replay()
+    {
+        if (built) shownAt = -1f;
+    }
+
     internal static void Hide()
     {
         if (!built) return;

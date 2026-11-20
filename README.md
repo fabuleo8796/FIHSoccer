@@ -1,34 +1,68 @@
 # FIH Soccer
 
-A soccer mod for **Flipping is Hard**: a pitch up in the sky, a real ball you hit with Flippy, goals, a scoreboard and a match clock. Play alone, or with everyone in your lobby who has the mod.
+**Soccer in Flipping is Hard.** A stadium floats in the sky next to the level, with a real ball you hit with Flippy, goals, a crowd of 6,000 fans and CPU players. Play solo, or host a match and invite your friends.
+
+Made by **Fabuleo8796**. MIT licensed.
+
+## Quick start
+
+1. Install **BepInEx 6 (IL2CPP, bleeding edge build 755 or newer)** into Flipping is Hard.
+2. Unzip `FIHSoccer-<version>.zip` into the game folder (the one with `Flipping is Hard.exe`). You end up with `BepInEx/plugins/FIHSoccer/FIHSoccer.dll` and `BepInEx/plugins/FIHSoccer/fihsoccer_glow`.
+3. Start the game. After the intro, the main menu is the FIH Soccer home screen:
+   - **PLAY**: solo, straight to the pitch against the CPU.
+   - **HOST A MATCH**: your own lobby at the stadium. Invite friends, then press START MATCH.
+   - **JOIN FRIENDS**: your Steam friends who are playing FIH Soccer, each with a JOIN button.
+   - **TRAINING**: the basics, one drill at a time.
+
+Everyone who plays together needs FIH Soccer, the same version.
+
+## Controls
+
+| Key | What it does |
+|---|---|
+| **X** | The soccer menu: start, teams, settings, lobby, invites (changeable in the config) |
+| Space, then Space in the air | Double jump (on the pitch only, once per jump) |
+| Backspace | Training: start the drill again |
+| Esc | Closes the soccer menu |
+| Any key or click | Skips the intro |
+
+Everything else is Flipping is Hard's own controls: flip into the ball to hit it.
 
 ## What's in it
 
-- **A new home screen.** The game's main menu becomes the FIH Soccer title screen. A live 3D pitch floats in its own sky with clouds, and the team gems play a demo match behind the menu, with goals, fire shots and LED boards. On top sit a 3D title rendered in Blender, PLAY, HOST A MATCH, JOIN FRIENDS, TRAINING, CUSTOMIZE, SETTINGS and SOCCER SETTINGS, a LIVE demo score, and a player card with your goals, matches, fire shots and wins. These buttons press the game's own buttons, so saves, lobbies and settings work as usual. PLAY (solo) uses a soccer save of its own. The first time, it makes one in an empty slot and finds it again by its world ID, so your runs are never touched. Behind a loading screen of the live pitch it opens that save, skips the new-world intro, and starts a match on clear ground beside the map. HOST A MATCH uses the multiplayer save, which hosts a lobby your friends can join. CLASSIC MENU (or the Home switch in the config) brings back the normal menu for speedruns. The mockups are in `design/home.html`.
-- **Modeled in Blender.** A floating island, a striped pitch, glowing boards, goals with real strand nets that ripple when the ball hits them, the ball and the team gems. `blender/model.py` builds everything and exports it into the DLL. To rebuild, run `blender -b --factory-startup --python blender/model.py`.
-- **Textures and effects made in Blender.** A mowed grass texture, rock and soil on the island, and LED boards that scroll "FIH SOCCER" and switch to KICKOFF, FIRE SHOT and GOAL! (flashing in the scorer's colour). The ball has an FIH SOCCER print. On top of that: a fire trail, a shockwave ring on hard hits, grass bits and dust when the ball slams down, a ring under Flippy on a double jump, and confetti and fireworks for a goal. `blender/textures.py` makes the textures and `blender/preview.py` renders preview pictures.
-- **A whole stadium, modeled in Blender.** Two tiers of real concrete steps all round the pitch, an LED ribbon on the concourse, a white facade with red and blue ribs, a roof ring on columns with a light strip and trusses, four floodlight towers, two LED screens behind the goals, the players' tunnel, dugouts, corner flags, and a big floating rock under it all. `blender/stadium.py` builds it.
-- **A crowd of about 6,000 fans.** The fans are little phones with faces on their screens, red on the red half and blue on the blue half, sitting on stadium chairs, in 144 groups that each move on their own. They murmur and sway, little pockets get hyped and wave, they get up when an attack nears a goal, jump and wave when their team scores (the other half sits down), go "ooh" on special shots, clap through the kickoff, do Mexican waves, and the winners celebrate at full time. You hear their murmur, their oohs and their roar.
-- **CPU players.** Bots fill each team up to 1v1, 2v2 or 3v3 round whoever plays, in four levels: Easy, Normal, Hard and Pro. They look like the crowd's phones at Flippy's size, with a gem over their heads. They chase the ball, line up behind it, shoot, dribble, go up for headers, clear it from their own end, and one keeps goal when a team has two or more (with dives). In multiplayer the host's game runs them and everyone sees the same bots.
-- **CPU players look like Muddy.** They wear the game's own Muddy (its cover, the default face, its flower hat and outlines), borrowed from the game's loaded skins while it runs. Nothing from the game is copied into the mod. Set `[Bots] Look = Phone` for the crowd's phones instead.
-- **Graphics settings (only your game).** **Cloth nets** make the goal nets real cloth that bulges and swings when the ball hits. **Ultra realistic** adds shiny materials and a reflection probe (the ball, the frames, paint, steel and glass reflect the stadium), bumpy grass, rock and soil, bloom, richer colour, glowing floodlights and crowd shadows, at the pitch and on the soccer home screen. Both are in the soccer menu and in SOCCER SETTINGS.
-- **Training.** The basics, one drill after another: a goal, the double jump, a blue shot, a fire shot, a purple shot, a flip reset, and a fire goal. A card under the scoreboard says what to do, and the drill moves on once you've done it. Backspace starts a drill again, and the soccer menu skips a drill or leaves. Start it from TRAINING on the home screen or from the soccer menu.
-- **Real ball physics.** The ball bounces off the boards, posts, crossbar and nets. The harder and faster you flip into it, the harder it flies. The ball is solid for your Flippy: you can stand on it or pin it against a board, and it never gets pushed through the grass or a board. If it ever ends up somewhere it can't be, it comes back in at the same spot instead of the middle.
-- **Special shots.** A strong hit is a **blue shot** (blue flames). A harder one is a **fire shot**: it flies harder and drops slower, so it carries further. A fire-shot hit while you're in the air is a **purple shot**, which is super fast. Each one is wrapped in a flame shell modeled in Blender, in its own colours, and the crowd goes "ooh".
-- **Flip resets**, as in Rocket League. In the air, land on the ball with Flippy's underside and your double jump comes back, with a chime.
-- **Double jump.** Press Space again in the air, once per jump. It's a strong fresh jump (at least 9.5 m/s up) that keeps all your speed, and goes the way Flippy points: straight up when he's upright, more forward when he leans. It only works on the pitch.
-- **Matches.** Red against blue, with a kickoff countdown, goals, a "GOAL!" banner and the final result. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes (Normal, Big, Mega).
-- **Multiplayer.** Everyone in your Steam lobby who has FIH Soccer gets the match. It runs on its own Steam peer-to-peer channel, completely separate from the game's own netcode.
-- **Host and join friends.** HOST A MATCH puts you straight on the stadium, in a warm-up lobby: the ball is free, there's no clock and no CPUs, and goals don't count. The soccer menu is your lobby screen. It lists your friends who are online with an INVITE button each (a real Steam invite that pops up for them, no Steam overlay needed), plus Steam's own invite window, and shows everyone in the lobby with a mark for who has FIH Soccer. Nothing starts until you press START MATCH. JOIN FRIENDS on the home screen lists your Steam friends who are playing with FIH Soccer: who is hosting, how many players are in, and a JOIN button. Friends who join (or accept your invite) land on the pitch with you and warm up, and your START puts everyone on their side for the kickoff. At full time everyone stays at the stadium: the host can press REMATCH, and LOBBY (or 15 seconds later) takes everyone back to the warm-up lobby. The soccer menu also has the way back to the normal world. (The mod marks itself in Steam's rich presence and lobby data, so friends with the mod can find each other.)
-- **Its own menu.** Press **X** to start a match, join a team, go back to the pitch, reset the ball, end the match, turn the switches on or off, and see who's playing.
+### Playing
+- **Real ball physics.** The ball bounces off the boards, posts, crossbar and nets. The harder and faster you flip into it, the harder it flies. It's solid for Flippy: you can stand on it or pin it against a board.
+- **Special shots.** A strong hit is a **blue shot**. A harder one is a **fire shot**, which flies harder and carries further. A fire-shot hit while you're in the air is a **purple shot**, which is super fast. Each one gets its own flame shell, and the crowd goes "ooh".
+- **Flip resets**, as in Rocket League. Land on the ball with Flippy's underside in the air, and your double jump comes back (with a chime).
+- **Double jump.** It's a strong fresh jump that keeps your speed and goes the way Flippy points.
+- **Matches.** Red against blue, with a kickoff countdown, goals, the final result and a rematch. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes (Normal, Big, Mega).
+- **CPU players.** Bots fill each team up to 1v1, 2v2 or 3v3 around whoever plays, in four levels (Easy, Normal, Hard, Pro). They chase, shoot, dribble, head the ball, clear it, and keep goal with dives.
+  - They're **Muddy**, the game's own NPC, copied from your game while it runs: a **red Muddy** and a **blue Muddy** in their team's colour.
+- **Training.** A goal, the double jump, blue, fire and purple shots, a flip reset and a fire goal. A card says what to do, and each drill moves on once you've done it.
 
-## Install
+### Playing with friends
+- **HOST A MATCH** puts you on the pitch in a warm-up lobby: the ball is free, there's no clock and no CPUs, and goals don't count.
+  - The soccer menu becomes your lobby screen. It shows your online friends with an **INVITE** button each (a real Steam invite, no overlay needed), and everyone in the lobby with a mark for who has FIH Soccer.
+  - Nothing starts until you press **START MATCH**.
+- **JOIN FRIENDS** lists your friends who are playing with FIH Soccer: who's hosting, how many players are in, and a JOIN button.
+- **Joining.** Friends who join, or who accept your invite, land on the pitch and warm up. Your START puts everyone on their side for the kickoff.
+- **After full time** everyone stays at the stadium for a REMATCH, or goes back to the lobby.
+- **The connection.** Matches run on their own Steam peer-to-peer channel, separate from the game's own netcode. The host runs the CPU players for everyone.
 
-You need BepInEx 6 (IL2CPP). Copy the `FIHSoccer` folder (`FIHSoccer.dll` and `fihsoccer_glow`) into `BepInEx/plugins/`.
+### Look and sound
+- **An intro** when the game starts, built from the live stadium: a light streak, FABULEO, a flash, and the title slamming down with the crowd roaring. Any key skips it.
+- **A new home screen.** A live 3D pitch floats in the sky with a demo match behind the menu, a player card with your goals, matches, fire shots and wins, and key hints. CLASSIC MENU brings back the normal menu (for speedruns).
+- **A whole stadium**, modeled in Blender: two tiers of steps, LED ribbons and screens, a roof ring, floodlights, dugouts and a floating rock under it all.
+- **A crowd of about 6,000 fans** in 144 groups. They murmur, sway, stand up for attacks, jump when their team scores, do Mexican waves, and celebrate at full time.
+- **Stadium daylight.** Near the pitch, the game's area colours (a late area tints everything red) give way to a clear midday look.
+- **Graphics options (only your game).**
+  - **Cloth nets**: real cloth goal nets.
+  - **Ultra realistic**: shiny materials and reflections, bumpy grass, bloom, floodlight glow and crowd shadows.
+- **Sounds.** Every sound is made by the mod itself (no recordings), with a stadium echo, and kept under the game's own volume.
 
 ## Settings
 
-These live in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
+In the soccer menu (X), in SOCCER SETTINGS on the home screen, or in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -40,17 +74,36 @@ These live in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
 | Soccer / FirePower | 1.3 | How much harder a fire shot flies than a normal hit |
 | Soccer / PurplePower | 1.75 | How much harder a purple shot flies than a normal hit |
 | Soccer / DoubleJumpPower | 1 | The double jump's strength |
-| Bots / TeamSize | 2 | CPU players fill each team up to this size (0 off, 1, 2, 3) |
+| Soccer / Stadium | true | The stadium and the crowd |
+| Soccer / CrowdSounds | true | The crowd's murmur, oohs and roar |
+| Soccer / SoundVolume | 0.45 | Volume of the soccer sounds (0 = off) |
+| Soccer / Intro | true | The intro when the game starts |
+| Bots / TeamSize | 2 | CPU players fill each team up to this size (0 = off) |
 | Bots / Level | 1 | 0 Easy, 1 Normal, 2 Hard, 3 Pro |
 | Bots / Look | Muddy | Muddy (the game's NPC) or Phone |
+| Bots / TeamColours | true | A red Muddy and a blue Muddy (off: his own purple) |
 | Graphics / ClothNets | true | Real cloth goal nets |
 | Graphics / UltraRealistic | true | The ultra realistic look |
-| Soccer / Stadium | true | The stadium and the crowd round the pitch |
-| Soccer / CrowdSounds | true | The crowd's murmur, oohs and roar |
+| Graphics / StadiumDaylight | true | A clear midday look near the pitch |
 | Home / SoccerHomeScreen | true | The FIH Soccer home screen (off: the classic menu) |
 | Home / StartMatchWhenPlaying | true | After PLAY, start a match as soon as you're in the world |
 | Home / QuickPlay | true | PLAY goes straight to the pitch (off: the game's save list) |
-| Soccer / SoundVolume | 0.8 | Volume of the soccer sounds |
-| Debug / Commands | false | For testing only: test commands from a file |
+| Debug / Commands | false | For testing only. Leave off |
 
-Made by Fabuleo8796.
+## Good to know
+
+- **Your runs are safe.** PLAY uses a soccer save of its own, made the first time in an empty slot. HOST A MATCH uses the multiplayer save.
+- **No game files are included.** Muddy's look is copied from your own running game, and the stadium, ball, crowd, textures and sounds are all made by this mod's own scripts.
+- **A friend doesn't show up in JOIN FRIENDS?** Check that they have the same FIH Soccer version and are on the FIH Soccer home screen, and that your lobby is "Open To Friends" (HOST A MATCH sets that for you).
+- **Something wrong?** `BepInEx/LogOutput.log` has a line for everything the mod does. Search it for "FIH Soccer".
+
+## Building from source
+
+- The plugin is plain C# (`src/`), built against the game's BepInEx interop DLLs with Unity's bundled Roslyn: `python tools/make_rsp.py fihsoccer bin/FIHSoccer.dll src`, then `csc @_private/fihsoccer.rsp`.
+- The models, textures and stadium are made by Blender scripts. For example, `blender -b --factory-startup --python blender/model.py` rebuilds the models into `src/Resources`.
+
+## Credits
+
+- Code, models, textures and sounds: Fabuleo8796.
+- Font: [Geist](https://vercel.com/font) (SIL Open Font License, included).
+- Flipping is Hard is made by Elegant Horse Studios. This is a fan mod, not affiliated with them.

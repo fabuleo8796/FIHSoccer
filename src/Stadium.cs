@@ -410,7 +410,7 @@ internal sealed class Crowd
     /// Once a frame, after every crowd ticked: the loop at the loudest crowd's volume (off with no stadium about).
     internal static void Frame()
     {
-        Sfx.Loop("crowd", Plugin.CrowdSounds.Value ? wantVolume : 0f);
+        Sfx.Loop("crowd", Plugin.CrowdSounds.Value ? wantVolume * 0.8f : 0f);
         wantVolume = 0f;
     }
 }

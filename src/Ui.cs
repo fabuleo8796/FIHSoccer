@@ -288,7 +288,7 @@ internal static class Ui
             var folder = Path.Combine(Plugin.ConfigFolder, "fonts");
             Directory.CreateDirectory(folder);
             var path = Path.Combine(folder, $"Geist-{weight}.ttf");
-            if (!File.Exists(path)) File.WriteAllBytes(path, Resource($"Geist-{weight}.ttf"));
+            if (!File.Exists(path)) File.WriteAllBytes(path, Gunzip(Resource($"Geist-{weight}.ttf.gz"))); // packed in the DLL
             var license = Path.Combine(folder, "OFL-Geist.txt");
             if (!File.Exists(license)) File.WriteAllBytes(license, Resource("OFL-Geist.txt"));
             var font = TMP_FontAsset.CreateFontAsset(path, 0, 72, 6, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
@@ -305,6 +305,14 @@ internal static class Ui
             Plugin.Logger.LogWarning($"Couldn't load Geist {weight}, using the game's font: {e.Message}");
             return game;
         }
+    }
+
+    static byte[] Gunzip(byte[] packed)
+    {
+        using var input = new System.IO.Compression.GZipStream(new MemoryStream(packed), System.IO.Compression.CompressionMode.Decompress);
+        using var ms = new MemoryStream();
+        input.CopyTo(ms);
+        return ms.ToArray();
     }
 
     static byte[] Resource(string name)

@@ -43,6 +43,7 @@ public class SoccerDriver : MonoBehaviour
     [HideFromIl2Cpp]
     void Frame()
     {
+        Sfx.Prepare(); // the sounds are made in the background from the start (once per version)
         if (Time.unscaledTime - started < 3f) return; // let the game start first
         DebugCmd.Tick();
         if (Time.unscaledTime - started > 15f)
@@ -87,6 +88,7 @@ public class SoccerDriver : MonoBehaviour
             MenuHook.Tick();
             MenuScene.Tick(dt);
             HomeUI.Tick(dt);
+            Intro.Tick();
             LoadScreen.Tick();
         }
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("home screen: " + e); } }

@@ -51,6 +51,7 @@ internal static class DebugCmd
             case "play": LoadScreen.QuickStart(); return "quick start";
             case "start": Match.Start(); return Match.Exists ? "started" : "not started";
             case "menu": Menu.Toggle(); return Menu.IsOpen ? "open" : "closed";
+            case "intro": Intro.Play(); return "intro";
             case "click": return Ui.ClickNamed(arg) ? "clicked" : "not found";
             case "where": return Ui.Where(arg);
             case "goal":

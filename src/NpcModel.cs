@@ -152,6 +152,7 @@ internal static class NpcModel
             Found = Path(npc);
             Plugin.Logger.LogInfo($"CPU players: the Muddy NPC copied from the world ({Found}: {clone.GetComponentsInChildren<Renderer>(true).Length} renderers, {hidden} hidden parts and {removed} scripts removed, {height:0.00} m tall{(anim != null ? ", animated" : "")})");
             Plugin.Logger.LogInfo("Muddy's parts: " + Parts());
+            TeamLook.Prepare(clone); // the red and the blue Muddy, made once
         }
         catch (Exception e)
         {

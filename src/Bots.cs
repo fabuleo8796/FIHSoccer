@@ -659,6 +659,7 @@ internal sealed class CpuBot
             skin.Clear();
             if (!NpcModel.Dress(model, h, skin)) return dressed;
             npc = true;
+            foreach (var g in skin) TeamLook.Apply(g, Team); // a red Muddy or a blue Muddy
         }
         else if (dressed || !GameSkins.Dress(model, h, skin)) return dressed;
         dressed = true;
