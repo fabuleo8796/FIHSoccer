@@ -216,6 +216,7 @@ internal sealed class Ball
         rb.angularVelocity = Fx.V(newSpin);
         lastKick = now;
         LastHitSpeed = newVel.Length();
+        if (Plugin.DebugCommands.Value) Plugin.Logger.LogInfo($"[test] Flippy kicked the ball: contact speed {vn:0.0}, ball now {LastHitSpeed:0.0} m/s");
         LastHitTime = now;
         Owner = Net.Me != 0 ? Net.Me : 1;
         KickSeq++;

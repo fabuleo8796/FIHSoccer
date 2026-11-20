@@ -110,7 +110,7 @@ internal static class MenuHook
         HideHome();
         bool overlay = root != null && root.renderMode == RenderMode.ScreenSpaceOverlay;
         bool background = atHome || (overlay && KeepsWorld(active));
-        int order = atHome ? 28990 : (root != null ? root.sortingOrder - 1 : 28990);
+        int order = atHome ? 31990 : (root != null ? root.sortingOrder - 1 : 31990);
         HomeUI.SetState(atHome, background, order);
         MenuScene.SetVisible(background);
     }
@@ -194,21 +194,60 @@ internal static class MenuHook
         catch (Exception e) { Plugin.Logger.LogWarning("lobbies: " + e.Message); }
     }
 
-    /// Quick play: the multiplayer save (it hosts a lobby; the player's own runs stay untouched) in the save list the
-    /// StartGame button just opened.
-    internal static bool SelectSoccerSlot()
+    /// Quick play, in the save list the StartGame button just opened. Solo: the soccer save, a world of its own made
+    /// the first time in an empty slot and found again by its world id (the player's runs are never touched). With
+    /// friends: the multiplayer save, which hosts a lobby.
+    internal static bool SelectSoccerSlot(bool friends)
     {
         try
         {
             var sgm = manager != null ? manager.saveSlotManager : null;
             if (sgm == null) return false;
-            int index = EHS.StartGameManager.MULTIPLAYER_SLOT_INDEX;
-            try { var slot = sgm.multiplayerSlot; if (slot != null) index = slot.SlotIndex; } catch { }
+            int index = -1;
+            if (friends)
+            {
+                index = EHS.StartGameManager.MULTIPLAYER_SLOT_INDEX;
+                try { var slot = sgm.multiplayerSlot; if (slot != null) index = slot.SlotIndex; } catch { }
+            }
+            else index = SoccerSave(sgm);
+            if (index < 0) { Plugin.Logger.LogWarning("quick play: no save for soccer (no empty slot)"); return false; }
             bool ok = sgm.TrySelectSlot(index);
-            Plugin.Logger.LogInfo($"quick play: multiplayer save (slot {index}) selected: {ok}");
+            Plugin.Logger.LogInfo($"quick play: {(friends ? "multiplayer save" : "soccer save")} (slot {index}) selected: {ok}");
             return ok;
         }
         catch (Exception e) { Plugin.Logger.LogWarning("quick play, save: " + e.Message); return false; }
+    }
+
+    static int SoccerSave(EHS.StartGameManager sgm)
+    {
+        string guid = Plugin.SoccerWorld.Value;
+        int index = -1;
+        if (guid.Length > 0)
+        {
+            if (sgm.TryGetLocalSlotIndexWithWorldGuid(guid, out index)) return index;
+            Plugin.Logger.LogInfo("the soccer save is gone: making a new one");
+            Plugin.SoccerWorld.Value = "";
+        }
+        int pending = Plugin.SoccerSlot.Value;
+        if (pending >= 0)
+        {
+            // started last time in an empty slot: its world exists now, remember it by its id
+            var data = sgm.localSlotData;
+            for (int i = 0; data != null && i < data.Count; i++)
+            {
+                var d = data[i];
+                if (d == null || d.SlotIndex != pending || d.IsEmptySlot || string.IsNullOrEmpty(d.WorldGuid)) continue;
+                Plugin.SoccerWorld.Value = d.WorldGuid;
+                Plugin.SoccerSlot.Value = -1;
+                Plugin.Logger.LogInfo($"soccer save: slot {pending}, world {d.WorldGuid}");
+                return pending;
+            }
+            Plugin.SoccerSlot.Value = -1;
+        }
+        if (!sgm.TryGetFirstEmptyLocalSlotIndex(out index)) return -1;
+        Plugin.SoccerSlot.Value = index;
+        Plugin.Logger.LogInfo($"soccer save: new world in the empty slot {index}");
+        return index;
     }
 
     internal static void StartSelected()

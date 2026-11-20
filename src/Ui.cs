@@ -47,7 +47,7 @@ internal static class Ui
         Object.DontDestroyOnLoad(toast);
         var canvas = toast.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 30030;
+        canvas.sortingOrder = 32700; // over other mods' overlays
         var scaler = toast.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
@@ -150,6 +150,34 @@ internal static class Ui
         hits.Add(new Hit { Rt = rt, Canvas = canvas, Act = click, Seq = ++hitSeq });
     }
 
+    /// Tests: press a clickable area by its object's name (the label it was made with), as a click would.
+    internal static bool ClickNamed(string name)
+    {
+        for (int i = hits.Count - 1; i >= 0; i--)
+        {
+            var h = hits[i];
+            if (h.Rt == null || !h.Rt.gameObject.activeInHierarchy) continue;
+            if (!string.Equals(h.Rt.name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            Safe(h.Act);
+            return true;
+        }
+        return false;
+    }
+
+    /// Tests: where a clickable area is on screen, in pixels from the bottom-left (as the mouse reads it).
+    internal static string Where(string name)
+    {
+        foreach (var h in hits)
+        {
+            if (h.Rt == null || !h.Rt.gameObject.activeInHierarchy || !string.Equals(h.Rt.name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            var r = h.Rt.rect;
+            var a = h.Rt.TransformPoint(new Vector3(r.xMin, r.yMin, 0f));
+            var b = h.Rt.TransformPoint(new Vector3(r.xMax, r.yMax, 0f));
+            return $"{a.x:0},{a.y:0},{b.x:0},{b.y:0} centre {(a.x + b.x) / 2f:0},{(a.y + b.y) / 2f:0} of {Screen.width}x{Screen.height}";
+        }
+        return "not found";
+    }
+
     /// The topmost visible clickable area under the mouse gets the click (highest canvas, then the latest made).
     static void Clicks()
     {
@@ -171,6 +199,7 @@ internal static class Ui
             if (best == null || order > bestOrder || (order == bestOrder && h.Seq > best.Seq)) { best = h; bestOrder = order; }
         }
         if (best == null || best.Act == null) return;
+        if (Plugin.DebugCommands.Value) Plugin.Logger.LogInfo($"[test] mouse click at {m.x:0},{m.y:0} on '{best.Rt.name}'");
         Sfx.Play("click", 0.5f);
         Safe(best.Act);
     }
@@ -334,7 +363,7 @@ internal static class Ui
                 var seg = At(bar, names[i], 4f + i * sw, 4f, sw, h - 8f);
                 backs[i] = Fill(seg, small, Color.clear, true);
                 labels[i] = Label(seg, names[i], semiBold, fontSize, Ink, 0f, 0f, sw, h - 8f, TextAlignmentOptions.Center);
-                Click(seg.gameObject, backs[i], () => pick(index));
+                Click(seg.gameObject, backs[i], () => { Select(index); pick(index); });
             }
         }
 

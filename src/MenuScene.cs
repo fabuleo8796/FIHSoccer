@@ -247,7 +247,7 @@ internal static class MenuScene
             var want = target - bot.Pos;
             want.Y = 0f;
             float dist = want.Length();
-            var desired = dist > 0.01f ? want / dist * MathF.Min(chasing ? 9.5f : 6f, dist * 2.5f) : NV3.Zero;
+            var desired = dist > 0.01f ? want / dist * MathF.Min(chasing ? 8f : 5.5f, dist * 2.5f) : NV3.Zero;
             bot.Vel += (desired - bot.Vel) * MathF.Min(1f, dt * 4f);
             bot.Pos += bot.Vel * dt;
             bot.Pos.X = Math.Clamp(bot.Pos.X, Center.X - Arena.L / 2f + 1f, Center.X + Arena.L / 2f - 1f);
@@ -300,7 +300,7 @@ internal static class MenuScene
     {
         var b = ball.Pos;
         bool fire = rnd.NextDouble() < 0.22;
-        var aim = goal + new NV3(0f, R(0.8f, 2.6f), R(-3f, 3f));
+        var aim = goal + new NV3(0f, R(0.6f, 3.4f), R(-6.5f, 6.5f)); // the goal is 8 wide: some go wide, some hit the post
         var dir = NV3.Normalize(aim - b);
         float speed = fire ? R(30f, 36f) : R(12f, 22f);
         var v = dir * speed + new NV3(0f, fire ? 2f : R(2f, 5f), 0f);

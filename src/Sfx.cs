@@ -71,6 +71,7 @@ internal static unsafe class Sfx
         float now = Time.unscaledTime;
         if (lastPlayed.TryGetValue(name, out var t) && now - t < gap) return;
         lastPlayed[name] = now;
+        if (Plugin.DebugCommands.Value) Plugin.Logger.LogInfo($"[test] sound {name} {v:0.00}");
         try
         {
             var s = Sound(name);

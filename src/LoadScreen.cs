@@ -13,9 +13,11 @@ namespace FIHSoccer;
 internal static class LoadScreen
 {
     internal static bool Armed;
-    static bool joinMode, started, quick;
+    static bool joinMode, started, quick, friends;
     static int quickStep;
-    static float cinematicSeen = -1f, nextCinematicLook;
+    static float cinematicSeen = -1f, nextCinematicLook, nextFadeLook;
+    static Canvas gameFade;
+    static CanvasGroup gameFadeGroup;
     static IntPtr skippedCinematic;
     static GameObject go;
     static CanvasGroup group;
@@ -45,11 +47,14 @@ internal static class LoadScreen
     /// PLAY on the home screen: the loading screen covers everything at once, and behind it the game's StartGame
     /// panel opens, the multiplayer save is picked and started, so the save list never shows. If the game doesn't
     /// start within 8 s (a question we didn't expect), the screen gives way to the game's save list.
-    internal static void QuickStart()
+    internal static void QuickStart() => QuickStart(false);
+
+    internal static void QuickStart(bool withFriends)
     {
         Arm(false);
         if (!Plugin.QuickPlay.Value) { MenuHook.PressPlay(); return; }
         quick = true;
+        friends = withFriends;
         quickStep = 0;
         Begin();
     }
@@ -82,7 +87,44 @@ internal static class LoadScreen
     internal static void Cancel()
     {
         if (Showing) go.SetActive(false);
+        GameFade(false);
         Armed = false;
+    }
+
+    /// The game's own loading screen (SceneFadeManager: a black fade and "LOADING...") sits above everything at 32760:
+    /// switched off while ours shows, back on afterwards. Its fade's alpha still tells when the game has faded in.
+    static void GameFade(bool hide)
+    {
+        if (gameFade == null && hide && Time.unscaledTime >= nextFadeLook)
+        {
+            nextFadeLook = Time.unscaledTime + 0.5f;
+            try
+            {
+                var found = Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<EHS.SceneFadeManager>());
+                var m = found != null && found.Length > 0 ? found[0].TryCast<EHS.SceneFadeManager>() : null;
+                var effect = m != null ? m.sceneFadeEffect : null;
+                if (effect != null)
+                {
+                    gameFadeGroup = effect.canvasGroup;
+                    for (var t = effect.transform; t != null; t = t.parent)
+                    {
+                        var c = t.gameObject.GetComponent<Canvas>();
+                        if (c != null) gameFade = c; // the outermost one is the root
+                    }
+                }
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning("game fade: " + e.Message); nextFadeLook = Time.unscaledTime + 5f; }
+        }
+        try { if (gameFade != null && gameFade.enabled == hide) gameFade.enabled = !hide; } catch { gameFade = null; }
+    }
+
+    static bool GameFading
+    {
+        get
+        {
+            try { return gameFadeGroup != null && gameFadeGroup.alpha > 0.05f; }
+            catch { gameFadeGroup = null; return false; }
+        }
     }
 
     static void Build()
@@ -93,7 +135,7 @@ internal static class LoadScreen
         Object.DontDestroyOnLoad(go);
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 31000; // over the game's own loading screen and our HUD
+        canvas.sortingOrder = 32767; // the top (the game's own fade canvas is switched off while we show)
         var scaler = go.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
@@ -171,9 +213,10 @@ internal static class LoadScreen
         {
             float f = (now - doneAt) / 0.6f;
             group.alpha = Mathf.Clamp01(1f - f);
-            if (f >= 1f) { go.SetActive(false); Armed = false; MenuScene.Destroy(); }
+            if (f >= 1f) { go.SetActive(false); GameFade(false); Armed = false; MenuScene.Destroy(); }
             return;
         }
+        GameFade(true);
         if (MenuHook.InMenu)
         {
             if (quick && quickStep < 4) { Quick(t); return; }
@@ -185,7 +228,8 @@ internal static class LoadScreen
 
         var me = EHS.PlayerRef.LocalPlayer;
         if (me != null && playerSeenAt < 0f) playerSeenAt = now;
-        if (playerSeenAt > 0f && now - playerSeenAt > 1.2f)
+        // Flippy is in the world and the game has finished fading in (or it's been long enough)
+        if (playerSeenAt > 0f && now - playerSeenAt > 1.2f && (!GameFading || now - playerSeenAt > 15f))
         {
             float since = now - playerSeenAt;
             if (!Plugin.AutoMatch.Value) Done();
@@ -206,7 +250,11 @@ internal static class LoadScreen
     static void Quick(float t)
     {
         if (quickStep == 0 && t > 0.15f) { quickStep = 1; MenuHook.PressPlay(); }
-        else if (quickStep == 1 && t > 0.6f) { quickStep = 2; MenuHook.SelectSoccerSlot(); }
+        else if (quickStep == 1 && t > 0.6f)
+        {
+            if (MenuHook.SelectSoccerSlot(friends)) quickStep = 2;
+            else { quickStep = 3; began -= 8f; } // nothing to start: straight to the save list
+        }
         else if (quickStep == 2 && t > 1.0f) { quickStep = 3; MenuHook.StartSelected(); }
         else if (quickStep == 3 && t > 8f)
         {

@@ -70,7 +70,7 @@ internal static class Match
         ScoreR = ScoreB = 0;
         Ball.Owner = Me;
         Join(Teams().red <= Teams().blue ? 0 : 1);
-        SetPhase(Phase.Kickoff, 3.5f);
+        SetPhase(Phase.Kickoff, 3f);
         SendMatch();
         Plugin.Logger.LogInfo($"started match {Id} ({Minutes} min, {BallSizeNames[BallSizeIndex]} ball)");
     }
@@ -132,7 +132,7 @@ internal static class Match
         if (!Exists || !IsHost || Phase == Phase.Over) return;
         ResetBall();
         if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
-        SetPhase(Phase.Kickoff, 3.5f);
+        SetPhase(Phase.Kickoff, 3f);
         SendMatch();
     }
 
@@ -154,7 +154,7 @@ internal static class Match
         Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
         if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
         Hud.ClearFinal();
-        SetPhase(Phase.Kickoff, 3.5f);
+        SetPhase(Phase.Kickoff, 3f);
         Plugin.Logger.LogInfo("match restarted");
     }
 
@@ -190,6 +190,8 @@ internal static class Match
         if (hasReturn) Teleport(returnPos);
         hasReturn = false;
         SendHelloAll();
+        // nobody left to play with (alone, or the match is over anyway): the match ends here
+        if (Phase == Phase.Over || (IsHost && Peers.Count == 0)) { Cleanup(false); return; }
         Notify();
     }
 
@@ -226,7 +228,9 @@ internal static class Match
     /// The final whistle: the result shows for a few seconds, then the pitch goes away.
     static void Over()
     {
-        SetPhase(Phase.Over, 30f); // the full-time screen (REMATCH / LEAVE), then the pitch goes away
+        // the full-time screen (REMATCH / LEAVE), then the pitch goes away; the others wait a little longer than the
+        // host, so a rematch pressed at the last moment still reaches them
+        SetPhase(Phase.Over, IsHost ? 30f : 38f);
         Sfx.Play("whistlelong", 0.9f);
         Ball?.Freeze(true);
         Hud.Final(ScoreR, ScoreB);
@@ -238,8 +242,11 @@ internal static class Match
         Notify();
     }
 
+    static int closedId; // a match we left at full time: the host's updates don't bring it back
+
     static void Cleanup(bool sendBack)
     {
+        if (Exists) closedId = Id;
         if (sendBack && Joined && hasReturn) Teleport(returnPos);
         Arena?.Destroy(); Ball?.Destroy();
         Effects.Clear();
@@ -351,7 +358,13 @@ internal static class Match
         }
         if (Ball != null && Ball.Owner == Me && now >= nextBall) { nextBall = now + 0.05f; SendBall(false, 0f); }
         if (IsHost && now >= nextMatch) { nextMatch = now + 1f; SendMatch(); }
-        if (!IsHost && now - lastHostMsg > 8f) { Ui.Toast("The match host left: match over"); Over(); lastHostMsg = now + 100f; }
+        if (!IsHost && now - lastHostMsg > 8f)
+        {
+            lastHostMsg = now + 100f;
+            if (Phase == Phase.Over) { Cleanup(true); return; } // the host closed the full-time screen
+            Ui.Toast("The match host left: match over");
+            Over();
+        }
     }
 
     static float nextBall;
@@ -479,6 +492,7 @@ internal static class Match
                 var phase = (Phase)r.ReadByte(); float phaseLeft = r.ReadSingle();
                 if (!Exists || id != Id)
                 {
+                    if (id == closedId) return; // we left that one when it ended
                     if (Exists && Joined && IsHost) return; // we host our own match: keep it
                     if (Exists) Cleanup(true);
                     Create(id, host, c, minutes, size);

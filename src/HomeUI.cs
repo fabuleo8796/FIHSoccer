@@ -141,18 +141,19 @@ internal static class HomeUI
         {
             float t = Mathf.Clamp01((x + (63 - y)) / 126f);
             var c = Color.Lerp(Fx.C(1f, 0.2f, 0.28f), Fx.C(0.2f, 1f, 0.4f), t);
-            return Fx.C32(c.r, c.g, c.b);
+            float dx = x - 31.5f, dy = y - 31.5f, edge = Mathf.Clamp01((31.5f - MathF.Sqrt(dx * dx + dy * dy)) * 1.5f);
+            return Fx.C32(c.r, c.g, c.b, edge); // round
         }, true);
 
         // the live 3D world, under everything
-        bgCanvas = MakeCanvas("FIHSoccer Home World", 28990, out bgGo);
+        bgCanvas = MakeCanvas("FIHSoccer Home World", 31990, out bgGo); // over other mods' overlays, under the game's modals (32760+)
         var bgRt = Stretch(bgGo.transform, "World");
         bgImage = bgRt.gameObject.AddComponent<RawImage>();
         bgImage.color = Color.white;
         bgImage.raycastTarget = true; // the game's hidden menu under it gets no clicks
 
         // the menu
-        uiCanvas = MakeCanvas("FIHSoccer Home", 29000, out uiGo);
+        uiCanvas = MakeCanvas("FIHSoccer Home", 32000, out uiGo);
         uiGroup = uiGo.AddComponent<CanvasGroup>();
         uiRoot = Stretch(uiGo.transform, "Home");
         var sc = Ui.Node(uiRoot, "Scrim");
@@ -179,7 +180,7 @@ internal static class HomeUI
         play.HoverColor = Color.Lerp(Ui.Accent, Color.white, 0.25f);
         play.Back = Ui.Fill(play.Rt, Ui.rounded, Ui.Accent, true);
         Ui.Label(play.Rt, "PLAY", Ui.semiBold, 50f, Ui.AccentText, 34f, 8f, 300f, 64f).characterSpacing = 3f;
-        Ui.Label(play.Rt, "Pick a save  ·  the match starts on the pitch", Ui.medium, 17f, Fx.C(0.024f, 0.17f, 0.08f, 0.78f), 36f, 66f, 460f, 26f);
+        Ui.Label(play.Rt, "Solo  ·  straight to the pitch", Ui.medium, 17f, Fx.C(0.024f, 0.17f, 0.08f, 0.78f), 36f, 66f, 460f, 26f);
         var go = Ui.At(play.Rt, "Go", 478f, 22f, 60f, 60f);
         Ui.Fill(go, Ui.circle, Fx.C(0.024f, 0.17f, 0.08f, 0.92f));
         Raw(Ui.At(go, "Arrow", 12f, 10f, 40f, 40f), triangle);
@@ -204,6 +205,7 @@ internal static class HomeUI
             y += 76f;
             delay += 0.06f;
         }
+        Row("PLAY WITH FRIENDS", "HOST", () => LoadScreen.QuickStart(true));
         Row("JOIN A LOBBY", "FRIENDS", () => { LoadScreen.Arm(true); MenuHook.PressJoin(); });
         if (MenuHook.Customize != null) Row("CUSTOMIZE", "SKINS", () => MenuHook.Press(MenuHook.Customize));
         if (MenuHook.Settings != null) Row("SETTINGS", "GAME", () => MenuHook.Press(MenuHook.Settings));
@@ -292,9 +294,9 @@ internal static class HomeUI
         BuildPanel();
 
         // the classic menu's way back
-        MakeCanvas("FIHSoccer Home Switch", 29005, out switchGo);
+        MakeCanvas("FIHSoccer Home Switch", 32005, out switchGo);
         var sw = Ui.Node(switchGo.transform, "Soccer home");
-        Ui.Anchor(sw, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-40f, -40f), new Vector2(230f, 48f));
+        Ui.Anchor(sw, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(230f, 48f));
         var swBack = Ui.Fill(sw, Ui.rounded, Ui.Accent, true);
         Ui.Label(sw, "SOCCER HOME", Ui.semiBold, 19f, Ui.AccentText, 0f, 0f, 230f, 48f, TextAlignmentOptions.Center).characterSpacing = 4f;
         Ui.Click(sw.gameObject, swBack, () => MenuHook.SetClassic(false));

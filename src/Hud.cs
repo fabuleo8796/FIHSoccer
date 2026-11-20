@@ -31,7 +31,7 @@ internal static class Hud
         Object.DontDestroyOnLoad(root);
         var canvas = root.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 30010;
+        canvas.sortingOrder = -5; // under the game's own menus: pausing covers the scoreboard and banners
         var scaler = root.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
@@ -109,6 +109,16 @@ internal static class Hud
         countdownEnd = 0f;
     }
 
+    static bool NearPitch()
+    {
+        try
+        {
+            var me = EHS.PlayerRef.LocalPlayer;
+            return me != null && Match.Arena != null && Match.Arena.OnPitch(Fx.N(me.transform.position));
+        }
+        catch { return false; }
+    }
+
     internal static void Countdown(float end) { Build(); countdownEnd = end; bannerUntil = end + 0.8f; bannerStart = Time.unscaledTime; sub.text = "KICKOFF"; lastCount = -1; }
     internal static void Flash(string text, Color c) { if (countdownEnd == 0f && Time.unscaledTime > bannerUntil - 0.2f) Show(text, "", c, 1.1f); }
     internal static void Goal(int team, bool ours) => Show("GOAL!", (team == 0 ? "RED" : "BLUE") + (ours ? " SCORES  ·  NICE ONE" : " SCORES"), team == 0 ? Arena.Red : Arena.Blue, 3f);
@@ -121,7 +131,8 @@ internal static class Hud
 
     internal static void Tick()
     {
-        if (!Match.Exists) { if (built) { boardGroup.alpha = 0f; bannerGroup.alpha = 0f; FinalPanel(); } return; }
+        bool show = Match.Exists && (Match.Joined || NearPitch());
+        if (!show) { if (built) { boardGroup.alpha = 0f; bannerGroup.alpha = 0f; FinalPanel(); } return; }
         Build();
         FinalPanel();
         boardGroup.alpha = 1f;
@@ -170,11 +181,13 @@ internal static class Hud
     internal static void Markers(Camera cam)
     {
         var seen = new HashSet<int>();
+        int mine = -2;
+        try { var lp = EHS.PlayerRef.LocalPlayer; if (lp != null) mine = lp.OwnerId; } catch { }
         if (Match.Exists && cam != null)
         {
             foreach (var (name, team, joined, owner) in Match.Players())
             {
-                if (!joined || owner < 0) continue;
+                if (!joined || owner < 0 || owner == mine) continue; // gems mark the others, not you
                 var p = Find(owner);
                 if (p == null || !Match.Arena.OnPitch(Fx.N(p.transform.position))) continue;
                 seen.Add(owner);

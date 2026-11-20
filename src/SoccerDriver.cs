@@ -40,6 +40,7 @@ public class SoccerDriver : MonoBehaviour
     void Frame()
     {
         if (Time.unscaledTime - started < 3f) return; // let the game start first
+        DebugCmd.Tick();
         // Flippy Auras loads the same glow shader a few seconds after launch: wait, then reuse its copy (loading ours
         // first would stop Auras' from loading)
         if (Match.Exists || Time.unscaledTime - started > 20f) Fx.TickGlow();
