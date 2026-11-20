@@ -14,7 +14,7 @@ namespace FIHSoccer;
 /// nets. Red defends the -X goal, blue the +X goal.
 internal sealed class Arena
 {
-    internal const float L = 52f, W = 34f, GoalW = 8f, GoalH = 3.6f, GoalD = 2.8f, Board = 1.4f, WallH = 18f;
+    internal const float L = 52f, W = 34f, GoalW = 8f, GoalH = 3.6f, GoalD = 2.8f, Board = 1.4f, WallH = 18f; // Board: its height
     internal static readonly Color Red = Fx.C(1f, 0.16f, 0.2f), Blue = Fx.C(0.15f, 0.45f, 1f);
     const int GroundLayer = 3;
 

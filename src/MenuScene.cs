@@ -186,6 +186,7 @@ internal static class MenuScene
     internal static void FixedTick()
     {
         if (root == null || !visible) return;
+        ball.Walls(arena.Center);
         arena.NetTouch(ball, Time.unscaledTime);
         ball.Fly(Time.unscaledTime);
     }

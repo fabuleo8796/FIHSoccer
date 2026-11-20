@@ -100,26 +100,32 @@ internal sealed class Ball
     internal static float Pack(float speed, int kind) => speed + 1000f * kind;
     internal static (float speed, int kind) Unpack(float hit) { int k = Math.Clamp((int)(hit / 1000f), 0, 3); return (hit - 1000f * k, k); }
 
-    static int layer = -1;
+    static bool layersLogged;
 
-    /// The ball's physics layer: one that touches Flippy's layer (6), the pitch's (3) and itself (the CPU players).
-    /// "Ignore Raycast" (2) first, so the game's camera rays don't bump into the ball; the default layer doesn't touch
-    /// Flippy in this game. Picked once from the game's own collision matrix.
+    /// The default layer. 0.4.0 picked a layer that touches Flippy's, and got the game's "GroundSticky" (Flippy stuck
+    /// to the ball). The game's special layers each do something to Flippy, so the ball stays where Flippy's body
+    /// passes through it, and TryKick keeps them apart itself (soft, never sticky). The layer table goes to the log once.
     internal static int Layer
     {
         get
         {
-            if (layer >= 0) return layer;
-            const int player = 6, ground = 3;
-            bool Hits(int a, int b) => !Physics.GetIgnoreLayerCollision(a, b);
-            var order = new List<int> { 2 };
-            for (int l = 0; l < 32; l++) if (l != 2 && l != ground && l != player && l != 5) order.Add(l);
-            order.Add(ground);
-            foreach (int l in order)
-                if (Hits(l, player) && Hits(l, ground) && Hits(l, l)) { layer = l; break; }
-            if (layer < 0) layer = 0;
-            Plugin.Logger.LogInfo($"ball layer: {layer} ({LayerMask.LayerToName(layer)}), touches Flippy: {Hits(layer, player)}");
-            return layer;
+            if (!layersLogged)
+            {
+                layersLogged = true;
+                try
+                {
+                    var sb = new System.Text.StringBuilder("physics layers (name, touches Flippy 6, touches ground 3):");
+                    for (int l = 0; l < 32; l++)
+                    {
+                        string name = LayerMask.LayerToName(l);
+                        if (string.IsNullOrEmpty(name)) continue;
+                        sb.Append($" {l} {name} {(!Physics.GetIgnoreLayerCollision(l, 6) ? "y" : "n")}{(!Physics.GetIgnoreLayerCollision(l, 3) ? "y" : "n")};");
+                    }
+                    Plugin.Logger.LogInfo(sb.ToString());
+                }
+                catch { }
+            }
+            return 0;
         }
     }
 
@@ -189,6 +195,38 @@ internal sealed class Ball
         var v = rb.linearVelocity;
         v.y += 9.81f * (Shot == Purple ? 0.55f : Shot == FireShot ? 0.42f : 0.2f) * Time.fixedDeltaTime;
         rb.linearVelocity = v;
+    }
+
+    /// Every physics step, before the physics: a ball about to hit a board, a wall or the ceiling bounces off it (its
+    /// speed across turned round, 75% kept). Done here, so it bounces whatever the game's physics settings are. The goal
+    /// mouths are open (the nets catch it there).
+    internal void Walls(NV3 center)
+    {
+        if (Frozen) return;
+        var p = Pos - center;
+        var v = Vel;
+        float r = Radius, dt = Time.fixedDeltaTime;
+        const float keep = 0.75f;
+        bool hit = false;
+        bool goalArea = MathF.Abs(p.Z) < Arena.GoalW / 2f + 0.3f && p.Y < Arena.GoalH + 0.3f;
+        float zFace = (p.Y < Arena.Board ? Arena.W / 2f : Arena.W / 2f + 0.25f) - r;
+        if (MathF.Abs(p.Z + v.Z * dt) > zFace && MathF.Sign(v.Z) == MathF.Sign(p.Z) && MathF.Abs(v.Z) > 0.4f)
+        {
+            v.Z = -v.Z * keep;
+            hit = true;
+        }
+        float xFace = (p.Y < Arena.Board ? Arena.L / 2f : Arena.L / 2f + 0.25f) - r;
+        if (!goalArea && MathF.Abs(p.X) < Arena.L / 2f + 0.2f && MathF.Abs(p.X + v.X * dt) > xFace && MathF.Sign(v.X) == MathF.Sign(p.X) && MathF.Abs(v.X) > 0.4f)
+        {
+            v.X = -v.X * keep;
+            hit = true;
+        }
+        if (p.Y + v.Y * dt > Arena.WallH - 0.5f - r && v.Y > 0.4f)
+        {
+            v.Y = -v.Y * keep;
+            hit = true;
+        }
+        if (hit) rb.linearVelocity = Fx.V(v);
     }
 
     /// Back inside the pitch from somewhere it can't be (squeezed through a board or the grass): the outward part of
@@ -267,7 +305,7 @@ internal sealed class Ball
         if (mine)
         {
             bool solid = !c.isTrigger && !Physics.GetIgnoreLayerCollision(c.gameObject.layer, Go.layer);
-            Plugin.Logger.LogInfo($"ball solid for your Flippy: {(solid ? "yes" : "no (the game's layers don't collide; kept out with speed instead)")} (layers {c.gameObject.layer}/{Go.layer})");
+            Plugin.Logger.LogInfo($"ball and Flippy: {(solid ? "physics contact" : "kept apart by the mod (soft)")} (layers {c.gameObject.layer}/{Go.layer})");
         }
     }
 
@@ -291,7 +329,19 @@ internal sealed class Ball
         // it, with Flippy bouncing back). Slow touches (dribbling, standing on it, pinning it to a board) are left to
         // the physics: the ball is solid for Flippy, and nothing moves it by hand into the grass or a board any more.
         float reach = Radius + 0.06f + MathF.Max(0f, vn) * Time.fixedDeltaTime * 1.5f;
-        if (d < Radius + 0.12f && n.Y < -0.45f) UnderTouchAt = now; // the ball is under him: like landing on it
+        // the ball under him (landing on it, or a stomp that hits it first): a flip reset if he's in the air
+        if (d < MathF.Max(Radius + 0.12f, reach) && n.Y < -0.45f) UnderTouchAt = now;
+        // soft but solid: Flippy can't sink into the ball. Most of his slow speed into it is taken off (a fast one is a
+        // hit, below), and a little push keeps them apart; on a hanging ball (training) he can land and stand
+        if (d < Radius + 0.05f)
+        {
+            var vF = Fx.N(prb.linearVelocity);
+            float into = NV3.Dot(vF - vBall, n);
+            if (into > 0f && (Frozen || into < 3f)) vF -= n * into * (Frozen ? 0.9f : 0.7f);
+            float sink = Radius + 0.02f - d;
+            if (sink > 0f) vF -= n * MathF.Min(sink / Time.fixedDeltaTime * 0.25f, 2.5f);
+            prb.linearVelocity = Fx.V(vF);
+        }
         if (Frozen || d > reach) return false;
         // overlapping anyway (the physics didn't keep them apart): move it out with speed, never by moving it, so the
         // physics still stops it at the grass and the boards

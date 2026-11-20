@@ -335,6 +335,7 @@ internal static class Match
             SendBall(true, Ball.Pack(Ball.LastHitSpeed, Ball.Now() < Ball.ShotUntil ? Ball.Shot : 0));
             if (Ball.Shot >= Ball.FireShot && Ball.Now() < Ball.ShotUntil) Stats.Add(ref Stats.FireShots);
         }
+        Ball.Walls(Arena.Center);
         Arena.NetTouch(Ball, Now);
         Ball.Fly(Now);
         // the reference game calls goals and rescues a lost ball
