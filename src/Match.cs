@@ -130,24 +130,29 @@ internal static class Match
         }
         catch (Exception e) { Plugin.Logger.LogWarning("map bounds: " + e.Message); }
         var half = Plugin.Stadium.Value ? new NV3(62f, 46f, 54f) : new NV3(48f, 32f, 38f); // the stadium, its rock and floodlights
-        float[] dists = { 350f, 600f, 900f, 1300f, 1800f, 2600f };
+        float[] dists = { 350f, 600f, 900f, 1300f, 1800f, 2600f, 3500f, 5000f };
+        // the game's invisible zones (area names like "Storm Drain", player triggers, ambient sound): never inside one
+        const int zones = (1 << 9) | (1 << 12) | (1 << 13);
+        var zoneHalf = half + new NV3(30f, 30f, 30f);
+        int inZone = 0;
         foreach (float d in dists)
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; k < 16; k++)
             {
-                float a = k * MathF.PI / 4f;
+                float a = k * MathF.PI / 8f;
                 var c = new NV3(MathF.Round(player.X + MathF.Cos(a) * d), MathF.Round(player.Y - 3f), MathF.Round(player.Z + MathF.Sin(a) * d));
                 if (Physics.CheckBox(Fx.V(c), Fx.V(half), Quaternion.identity, -1, QueryTriggerInteraction.Ignore)) continue;
+                if (Physics.CheckBox(Fx.V(c), Fx.V(zoneHalf), Quaternion.identity, zones, QueryTriggerInteraction.Collide)) { inZone++; continue; }
                 var lo = c - half;
                 var hi = c + half;
                 bool hit = false;
                 foreach (var (mn, mx) in boxes)
                     if (mn.X < hi.X && mx.X > lo.X && mn.Y < hi.Y && mx.Y > lo.Y && mn.Z < hi.Z && mx.Z > lo.Z) { hit = true; break; }
                 if (hit) continue;
-                Plugin.Logger.LogInfo($"pitch placed {d:0} m from you, clear of the map ({boxes.Count} meshes checked)");
+                Plugin.Logger.LogInfo($"pitch placed {d:0} m from you, clear of the map ({boxes.Count} meshes checked, {inZone} spots skipped inside the game's zones)");
                 return c;
             }
-        Plugin.Logger.LogWarning("no clear spot near the map: the pitch goes 3 km away");
-        return new NV3(MathF.Round(player.X + 3000f), MathF.Round(player.Y - 3f), MathF.Round(player.Z));
+        Plugin.Logger.LogWarning($"no clear spot near the map ({inZone} inside the game's zones): the pitch goes 8 km away");
+        return new NV3(MathF.Round(player.X + 8000f), MathF.Round(player.Y - 3f), MathF.Round(player.Z));
     }
 
     /// The kickoff again (host): after the loading screen, so the countdown is seen.
