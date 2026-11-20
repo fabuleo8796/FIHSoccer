@@ -16,7 +16,8 @@ namespace FIHSoccer;
 /// - reflections: a reflection probe over the pitch, re-rendered a face at a time every few seconds, so the shiny
 ///   things reflect the stadium and the sky;
 /// - light: bloom (bright things glow), a touch more contrast and colour, a soft vignette, in our own volume
-///   (FIH Ultra's way: layer 11, a global volume, priority 9) and on the home screen's camera;
+///   (FIH Ultra's way: layer 11, a global volume, priority 9), at the pitch only (on the home screen's camera it
+///   washed everything out: its texture isn't HDR);
 /// - glowing halos on the floodlights, and the crowd casting shadows.
 /// Everything is put back when it's switched off or you leave. Each part runs on its own (try/catch): one failing
 /// just leaves that part out.
@@ -52,7 +53,7 @@ internal static class UltraLook
     {
         bool on = Plugin.Ultra.Value && Here;
         Part("volume", () => Volume(on));
-        Part("menu camera", () => MenuCamera(on));
+        Part("menu camera", () => MenuCamera(false)); // never on: the home screen's texture isn't HDR, so bloom washed it all out
         Part("shine", () => Shine(on));
         Part("reflections", () => Reflections(on, now));
         Part("floodlights", () => { halos ??= new Halos(); halos.Tick(on && Plugin.Stadium.Value ? Spot : null); });
