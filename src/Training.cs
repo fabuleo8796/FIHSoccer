@@ -204,6 +204,11 @@ internal static class Training
         }
     }
 
+    internal static void OnTop(bool on)
+    {
+        if (root != null) root.GetComponent<Canvas>().sortingOrder = on ? 32731 : -4;
+    }
+
     internal static void Tick()
     {
         if (!Active) { if (group != null && group.alpha > 0f) group.alpha = 0f; return; }

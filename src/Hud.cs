@@ -23,6 +23,16 @@ internal static class Hud
     static TextMeshProUGUI waiting, leaveLabel;
 
     internal static bool Visible;
+    static bool onTop;
+
+    /// Trailer filming: the scoreboard, banners and training card over the trailer camera's picture (or back under).
+    internal static void OnTop(bool on)
+    {
+        onTop = on;
+        Build();
+        root.GetComponent<Canvas>().sortingOrder = on ? 32730 : -5;
+        Training.OnTop(on);
+    }
 
     static void Build()
     {

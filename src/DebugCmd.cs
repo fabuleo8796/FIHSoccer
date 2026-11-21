@@ -106,6 +106,42 @@ internal static class DebugCmd
             case "npcs": return NpcModel.List();
             case "npcparts": return NpcModel.Parts();
             case "view": return View(arg);
+            case "tcam": return TrailerCam.Command(arg);
+            case "shot":
+            {
+                // a special shot at the goal: shot blue|fire|purple|normal speed [height]
+                if (!Match.Exists || Match.Ball == null) return "no match";
+                var a = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int k = a[0] == "blue" ? Ball.Blue : a[0] == "fire" ? Ball.FireShot : a[0] == "purple" ? Ball.Purple : 0;
+                float speed = a.Length > 1 ? float.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture) : 25f;
+                float up = a.Length > 2 ? float.Parse(a[2], System.Globalization.CultureInfo.InvariantCulture) : 2.5f;
+                var b = Match.Ball.Pos;
+                var goal = Match.Arena.Center + new NV3(Match.MyTeam == 0 ? Arena.L / 2f : -Arena.L / 2f, 1.2f, 0f);
+                var dir = NV3.Normalize(goal - b);
+                Match.Ball.Owner = Net.Me != 0 ? Net.Me : 1;
+                Match.Ball.Launch(dir * speed + new NV3(0f, up, 0f), b - dir * Match.Ball.Radius, k);
+                return $"{a[0]} shot at {speed} m/s";
+            }
+            case "place":
+            {
+                // the ball at x y z from the centre, still
+                if (!Match.Exists || Match.Ball == null) return "no match";
+                var a = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                float P(int i) => float.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture);
+                Match.Ball.Owner = Net.Me != 0 ? Net.Me : 1;
+                Match.Ball.SetState(Match.Arena.Center + new NV3(P(0), P(1), P(2)), NV3.Zero, NV3.Zero);
+                return "placed";
+            }
+            case "team": Match.SetTeam(arg == "blue" ? 1 : 0); return "team " + arg;
+            case "cpus":
+            {
+                var a = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                Plugin.TeamSize.Value = int.Parse(a[0]);
+                if (a.Length > 1) Plugin.CpuLevel.Value = int.Parse(a[1]);
+                Match.Touch();
+                return $"cpus {Plugin.TeamSize.Value} level {Plugin.CpuLevel.Value}";
+            }
+            case "training": Training.Start(); return "training";
         }
         return "unknown command";
     }

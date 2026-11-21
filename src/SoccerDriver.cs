@@ -73,6 +73,7 @@ public class SoccerDriver : MonoBehaviour
         Menu.Tick();
         Hud.Tick();
         Hud.Markers(cam);
+        try { TrailerCam.Tick(); } catch (Exception e) { Plugin.Logger.LogWarning("trailer camera: " + e.Message); }
         Ui.Tick();
         DoubleJump(kb);
     }
