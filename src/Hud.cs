@@ -102,8 +102,10 @@ internal static class Hud
         if (finalPanel.gameObject.activeSelf != show)
         {
             finalPanel.gameObject.SetActive(show);
-            if (show) leaveLabel.text = Net.CurrentLobby() != 0 ? "LOBBY" : "MENU";
+            if (show) { leaveLabel.text = Net.CurrentLobby() != 0 ? "LOBBY" : "MENU"; StatsBoard(); }
+            else if (statsPanel != null) { Object.Destroy(statsPanel.gameObject); statsPanel = null; finalPanel.anchoredPosition = new Vector2(0f, -150f); }
         }
+        if (show && statsPanel != null) AnimateStats();
         if (show)
         {
             rematch.gameObject.SetActive(Match.IsHost);
@@ -126,6 +128,77 @@ internal static class Hud
         countdownEnd = 0f;
     }
 
+    // ---------------------------------------------------------------- the stats board (full time)
+
+    static RectTransform statsPanel;
+    static float statsAt;
+    static readonly List<(TextMeshProUGUI label, int value, float at)> counters = new();
+    static readonly List<(CanvasGroup group, float at)> statRows = new();
+
+    /// Everyone's saves, purple / fire / blue shots and goals, the MVP on top, under the result.
+    static void StatsBoard()
+    {
+        if (statsPanel != null) Object.Destroy(statsPanel.gameObject);
+        counters.Clear();
+        statRows.Clear();
+        var rows = MatchStats.Rows();
+        int n = Math.Min(rows.Count, 8);
+        if (n == 0) return;
+        const float W = 960f, RowH = 46f;
+        float h = 58f + n * RowH + 12f;
+        statsAt = Time.unscaledTime;
+        statsPanel = Ui.Node(root.transform, "Stats");
+        Ui.Anchor(statsPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 1f), new Vector2(0f, 6f), new Vector2(W, h));
+        Ui.Fill(statsPanel, Ui.rounded, Fx.C(0.03f, 0.055f, 0.1f, 0.9f));
+        string[] cols = { "SAVES", "PURPLE", "FIRE", "BLUE", "GOALS" };
+        Color[] cc = { Fx.C(1f, 0.82f, 0.24f), Fx.C(0.75f, 0.4f, 1f), Fx.C(1f, 0.5f, 0.15f), Fx.C(0.35f, 0.65f, 1f), Ui.Accent };
+        float x0 = 470f, dx = 98f;
+        Ui.Label(statsPanel, "MATCH STATS", Ui.semiBold, 16f, Ui.Dim, 30f, 16f, 300f, 28f).characterSpacing = 5f;
+        for (int c = 0; c < cols.Length; c++)
+            Ui.Label(statsPanel, cols[c], Ui.semiBold, 14f, cc[c], x0 + c * dx, 16f, dx, 28f, TextAlignmentOptions.Center).characterSpacing = 2f;
+        for (int i = 0; i < n; i++)
+        {
+            var l = rows[i];
+            float at = statsAt + 0.5f + i * 0.2f;
+            var row = Ui.At(statsPanel, "Row", 14f, 54f + i * RowH, W - 28f, RowH - 4f);
+            bool mvp = i == 0 && l.Score > 0;
+            Ui.Fill(row, Ui.rounded, mvp ? Fx.C(1f, 0.82f, 0.24f, 0.14f) : Fx.C(1f, 1f, 1f, i % 2 == 0 ? 0.05f : 0.02f));
+            var g = row.gameObject.AddComponent<CanvasGroup>();
+            g.alpha = 0f;
+            statRows.Add((g, at));
+            Ui.Fill(Ui.At(row, "Team", 14f, 13f, 16f, 16f), Ui.circle, l.Team == 0 ? Arena.Red : Arena.Blue);
+            var name = Ui.Label(row, l.Name + (!l.Cpu && l.Id == Match.Me ? "  <color=#ffffff80>(you)</color>" : ""), Ui.semiBold, 20f, Color.white, 42f, 0f, 330f, RowH - 4f);
+            name.richText = true;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            if (mvp)
+            {
+                var tag = Ui.At(row, "MVP", 372f, 9f, 64f, 24f);
+                Ui.Fill(tag, Ui.rounded, Fx.C(1f, 0.82f, 0.24f));
+                Ui.Label(tag, "MVP", Ui.semiBold, 14f, Fx.C(0.15f, 0.1f, 0f), 0f, 0f, 64f, 24f, TextAlignmentOptions.Center).characterSpacing = 2f;
+            }
+            int[] v = { l.Saves, l.Purple, l.Fire, l.Blue, l.Goals };
+            for (int c = 0; c < v.Length; c++)
+            {
+                var t = Ui.Label(row, "0", Ui.semiBold, 24f, v[c] > 0 ? Color.white : Fx.C(1f, 1f, 1f, 0.3f), x0 - 14f + c * dx, 0f, dx, RowH - 4f, TextAlignmentOptions.Center);
+                counters.Add((t, v[c], at + 0.15f + c * 0.06f));
+            }
+        }
+        finalPanel.anchoredPosition = new Vector2(0f, 6f - h - 56f);
+        Sfx.Play("wipe", 0.3f);
+    }
+
+    static void AnimateStats()
+    {
+        float now = Time.unscaledTime;
+        foreach (var (g, at) in statRows) g.alpha = Mathf.Clamp01((now - at) / 0.25f);
+        foreach (var (label, value, at) in counters)
+        {
+            int shown = (int)MathF.Round(value * Mathf.Clamp01((now - at) / 0.6f));
+            string s = shown.ToString();
+            if (label.text != s) label.text = s;
+        }
+    }
+
     static bool NearPitch()
     {
         try
@@ -139,6 +212,13 @@ internal static class Hud
     internal static void Countdown(float end) { Build(); countdownEnd = end; bannerUntil = end + 0.8f; bannerStart = Time.unscaledTime; sub.text = "KICKOFF"; lastCount = -1; }
     internal static void Flash(string text, Color c) { if (countdownEnd == 0f && Time.unscaledTime > bannerUntil - 0.2f) Show(text, "", c, 1.1f); }
     internal static void Goal(int team, bool ours) => Show("GOAL!", (team == 0 ? "RED" : "BLUE") + (ours ? " SCORES  ·  NICE ONE" : " SCORES"), team == 0 ? Arena.Red : Arena.Blue, 3f);
+
+    /// A big call-out (WHAT A SAVE!) with who did it, unless a countdown or a goal banner is up.
+    internal static void Callout(string text, string who, Color c)
+    {
+        if (countdownEnd != 0f || Time.unscaledTime < bannerUntil - 0.3f) return;
+        Show(text, who, c, 1.9f);
+    }
 
     internal static void Final(int r, int b)
     {

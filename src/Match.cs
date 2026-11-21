@@ -27,7 +27,7 @@ internal sealed class Peer
 internal static class Match
 {
     const byte Ver = 1;
-    const byte MHello = 1, MMatch = 2, MBall = 3, MKick = 4, MGoal = 5, MEnd = 6, MRestart = 7, MBots = 8;
+    const byte MHello = 1, MMatch = 2, MBall = 3, MKick = 4, MGoal = 5, MEnd = 6, MRestart = 7, MBots = 8, MStats = 9;
 
     internal static bool Exists, Joined;
     internal static int Id;
@@ -113,6 +113,7 @@ internal static class Match
         Ball.Freeze(true);
         Exists = true;
         Joined = false;
+        MatchStats.Reset();
         lastHostMsg = Now;
         Notify();
     }
@@ -166,6 +167,7 @@ internal static class Match
     {
         if (!Exists || !IsHost || Phase == Phase.Over || Phase == Phase.Warmup) return;
         // a fresh start: nothing that happened behind the loading screen counts
+        MatchStats.Reset();
         ScoreR = ScoreB = 0;
         LastScorer = -1;
         TimeLeft = Minutes * 60f;
@@ -190,6 +192,7 @@ internal static class Match
     {
         ScoreR = ScoreB = 0;
         LastScorer = -1;
+        MatchStats.Reset();
         if (IsHost) { Ball.Owner = Me; Ball.KickSeq += 2; }
         Ball.SetState(Arena.BallStart, NV3.Zero, NV3.Zero);
         if (Joined) Teleport(Arena.Spawn(MyTeam, (int)(Me % 3)));
@@ -381,8 +384,11 @@ internal static class Match
         catch (Exception e) { Plugin.Logger.LogError("bots: " + e); Bots.Clear(); }
         if (!Exists || Ball == null) return;
         var me = EHS.PlayerRef.LocalPlayer;
+        var preP = Ball.Pos;
+        var preV = Ball.Vel;
         if (Joined && (Phase == Phase.Live || Phase == Phase.Warmup) && Ball.TryKick(me, Now))
         {
+            MatchStats.Hit(Me, MyTeam, false, Ball.Now() < Ball.ShotUntil ? Ball.Shot : 0, preP, preV);
             SendBall(true, Ball.Pack(Ball.LastHitSpeed, Ball.Now() < Ball.ShotUntil ? Ball.Shot : 0));
             if (Ball.Shot >= Ball.FireShot && Ball.Now() < Ball.ShotUntil) Stats.Add(ref Stats.FireShots);
         }
@@ -466,6 +472,7 @@ internal static class Match
             }
         }
         if (Ball != null && Ball.Owner == Me && now >= nextBall) { nextBall = now + 0.05f; SendBall(false, 0f); }
+        if (Peers.Count > 0 && MatchStats.Due(now)) Broadcast(w => { w.Write(MStats); w.Write(Id); MatchStats.Write(w); }, true);
         if (IsHost && now >= nextMatch) { nextMatch = now + 1f; SendMatch(); }
         if (!IsHost && now - lastHostMsg > 8f)
         {
@@ -488,7 +495,8 @@ internal static class Match
         if (Arena?.Crowd == null) Sfx.Play("cheer", 0.8f); // with the stadium, its crowd roars instead
         Arena?.Crowd?.Goal(team);
         Training.OnGoal(team);
-        if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me) Stats.Add(ref Stats.Goals);
+        if (Joined && team == MyTeam && Ball != null && Me != 0 && Ball.Owner == Me && !MatchStats.LastTouchBot) Stats.Add(ref Stats.Goals);
+        MatchStats.Goal(team);
         float side = team == 0 ? 1f : -1f; // red scores in the +X goal
         Effects.Goal(team, Arena.Center + new NV3(side * Arena.L / 2f, 0f, 0f), side);
     }
@@ -644,6 +652,12 @@ internal static class Match
                 Ball.Owner = owner; Ball.KickSeq = seq;
                 if (type == MKick) { Ball.SetState(p, v, s); var (hs, hk) = Ball.Unpack(hit); if (hs > 0f) Ball.HitFx(p, hs, hk); }
                 else Ball.Correct(p, v, s, 0.05f);
+                break;
+            }
+            case MStats:
+            {
+                if (!Exists || id != Id) return;
+                MatchStats.Read(r, from);
                 break;
             }
             case MBots:

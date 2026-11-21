@@ -537,6 +537,7 @@ internal static class Bots
         // never through the bot itself: the ball has to go away from it
         if (NV3.Dot(Flat(vel), toward) < 0.25f * Flat(vel).Length()) return;
         if (header && kind == 0) vel += new NV3(0f, -2f, 0f); // headers go down
+        MatchStats.Hit(MatchStats.CpuId(b.Team), b.Team, true, kind, bp, ball.Vel);
         Match.BotKick(vel, bp - toward * r, kind);
         b.Stuck = false;
         b.StillSince = -1f;

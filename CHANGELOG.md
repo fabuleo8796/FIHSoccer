@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9.0
+- Match stats: a "WHAT A SAVE!" call-out when someone (you, a friend, a CPU keeper) stops a shot going into their goal, and at full time a board with everyone's saves, purple, fire and blue shots and goals, counted up row by row with the MVP on top (shared between all players online).
 - A new home screen: your own Flippy (your equipped skins, charm and accessories) stands on the soccer pitch, like on the game's real main menu, with a realistic look (HDR, bloom, colour, a soft depth of field) and a camera that swoops into the stadium.
 - A 2D lobby: HOST A MATCH opens a lobby right on the home screen. Friends join from JOIN FRIENDS or an invite pop-up, pick their team and press READY, and nobody loads into a world until the host presses START. Then everyone lands in the stadium together and the kickoff waits until all players are in.
 
