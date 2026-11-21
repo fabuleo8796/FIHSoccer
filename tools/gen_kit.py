@@ -107,7 +107,7 @@ def build():
     alpha = np.maximum(alpha, c)
     paint(c, 0.9)
 
-    # ---- the back: the jersey's back, tone-on-tone diagonal pinstripes, a gold star and a big 10
+    # ---- the back: the jersey's back, tone-on-tone diagonal pinstripes, a gold star
     back = rrect(0.448, 0.272, 0.724, 0.997, 0.045)
     c = cover(back)
     alpha = np.maximum(alpha, c)
@@ -116,11 +116,6 @@ def build():
     paint(c, (0.72 + 0.28 * bevel) * stripes * (1.0 - 0.12 * (ys - 0.272)))
     paint(cover(np.abs(back + 0.012) - 0.0035) * c, 0.0, 1.0)     # a white piping round the back
     paint(cover(star(0.586, 0.395, 0.03)), 0.0, 0.0, 1.0)
-    h = 0.145
-    num_y = 0.65
-    dig = np.minimum(digit("1", 0.586 - h * 0.62 - 0.012, num_y, h), digit("0", 0.586 + 0.012, num_y, h))
-    paint(cover(dig - 0.007), 0.35)                                  # the dark outline
-    paint(cover(dig), 0.0, 1.0)
 
     # ---- the front: team colour, a white V collar over the screen; the screen stays, the keypad keeps its holes
     front = rrect(0.737, 0.364, 0.995, 0.997, 0.04)
