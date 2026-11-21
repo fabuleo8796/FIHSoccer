@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.1
+- The intro opens with Fabuleo's logo: it pops up out of the light line with a bounce, a ring and a flash.
+
 ## 0.8.0
 - An intro when the game starts: a light streak, FABULEO, a flash, and the stadium with the title slamming down. Any key skips it.
 - A red Muddy and a blue Muddy: the CPU players wear their team's colour.

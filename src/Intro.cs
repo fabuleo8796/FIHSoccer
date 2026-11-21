@@ -9,7 +9,8 @@ namespace FIHSoccer;
 
 /// The launch intro (Soccer / Intro), once per launch when the soccer home screen first shows, about 6 s, any key or
 /// click skips it. All code: our own textures, fonts and synthesised sounds over the live 3D stadium (no video file).
-/// - a light streak flies across the black and leaves a glowing line; FABULEO rises out of it and shines, "PRESENTS";
+/// - a light streak flies across the black and leaves a glowing line; Fabuleo's logo pops up out of it (a bounce, a
+///   ring, a flash), "PRESENTS";
 /// - a riser builds, the name pulls back... white flash and a deep boom with a brass sting: the stadium, crowd
 ///   roaring, zooms in under cinema bars, the FIH SOCCER title slams down and shakes, red and green bars sweep past;
 /// - the tagline types itself out, then everything fades into the home screen (its buttons slide in as usual).
@@ -17,15 +18,15 @@ internal static class Intro
 {
     static GameObject go;
     static CanvasGroup group;
-    static RectTransform worldRt, streak, flare, line, wordRt, glow, band, titleRt, barRed, barGreen, underline, top, bottom;
-    static RawImage world, streakImg, flareImg, lineImg, glowImg, bandImg, titleImg;
+    static RectTransform worldRt, streak, flare, line, logoRt, glow, ring, burst, titleRt, barRed, barGreen, underline, top, bottom;
+    static RawImage world, streakImg, flareImg, lineImg, glowImg, logoImg, ringImg, burstImg, titleImg;
     static Image flash;
-    static TextMeshProUGUI word, presents, tagline, credit, skipHint;
+    static TextMeshProUGUI presents, tagline, credit, skipHint, logoText;
     static bool shown, playing, replayed;
     static float start = -1f, waitFrom, skipAt = -1f;
     static int cues, typed;
 
-    const float Len = 6.3f, HitAt = 2.65f;
+    const float Len = 6.3f, HitAt = 2.65f, Land = 1.42f, LogoW = 241f, LogoH = 290f, LogoY = 40f + LogoH / 2f + 14f;
     const string Tag = "FLIP IT.   KICK IT.   SCORE IT.";
 
     internal static bool Playing => playing;
@@ -122,7 +123,7 @@ internal static class Intro
     {
         Cue(0, t, 0.36f, () => Sfx.Play("intro_whoosh", 0.55f));
         Cue(1, t, HitAt - 2.25f, () => Sfx.Play("intro_riser", 0.7f));
-        Cue(2, t, 1.22f, () => Sfx.Play("intro_shine", 0.38f));
+        Cue(2, t, Land, () => { Sfx.Play("intro_shine", 0.42f); Sfx.Play("bounce", 0.35f); });
         Cue(3, t, HitAt, () => { Sfx.Play("intro_hit", 1f); Sfx.Play("intro_sting", 0.62f); });
         Cue(4, t, HitAt + 0.1f, () => Sfx.Play("roar", 0.32f));
         Cue(5, t, HitAt + 0.12f, () => Sfx.Play("wipe", 0.35f));
@@ -131,6 +132,7 @@ internal static class Intro
     // ---------------------------------------------------------------- every frame: where everything is at time t
 
     static float Ease(float k) { k = Mathf.Clamp01(k); return 1f - (1f - k) * (1f - k) * (1f - k); }
+    static float Back(float k) { k = Mathf.Clamp01(k); const float c1 = 1.9f, c3 = c1 + 1f; return 1f + c3 * MathF.Pow(k - 1f, 3f) + c1 * MathF.Pow(k - 1f, 2f); }
     static float Win(float t, float a, float b) => Mathf.Clamp01((t - a) / (b - a));
 
     static void Layout(float t)
@@ -154,19 +156,32 @@ internal static class Intro
         float lineOut = Win(t, 2.15f, 2.45f);
         line.sizeDelta = new Vector2(1250f * kl * (1f - 0.3f * lineOut), 3f + 2f * Mathf.Exp(-Mathf.Max(0f, t - 0.9f) * 4f));
         lineImg.color = new Color(1f, 1f, 1f, (t > 0.7f ? 1f : 0f) * (1f - lineOut));
-        // 3. FABULEO rises out of it (1.0 - 2.45 s), shines, "PRESENTS"
-        float kw = Ease(Win(t, 1.0f, 1.6f));
-        float wordOut = Win(t, 2.2f, 2.5f);
-        word.characterSpacing = Mathf.Lerp(70f, 22f, kw) + 12f * wordOut;
-        word.color = new Color(1f, 1f, 1f, kw * (1f - wordOut));
-        wordRt.anchoredPosition = new Vector2(0f, 40f + 46f * kw);
-        wordRt.localScale = Vector3.one * (1f - 0.08f * wordOut);
-        glowImg.color = new Color(0.24f, 1f, 0.48f, 0.3f * kw * (1f - wordOut) * (0.85f + 0.15f * Mathf.Sin(t * 6f)));
-        float kb = Win(t, 1.25f, 1.85f);
-        band.gameObject.SetActive(kb > 0f && kb < 1f);
-        band.anchoredPosition = new Vector2(Mathf.Lerp(-520f, 520f, kb), 86f);
-        bandImg.color = new Color(1f, 1f, 1f, 0.5f * Mathf.Sin(kb * Mathf.PI));
-        float kp = Win(t, 1.6f, 2.0f);
+        // 3. the logo pops up out of the line (1.0 - 2.5 s): a bounce, a ring and a flash as it lands, "PRESENTS"
+        float rise = Win(t, 1.0f, Land), wordOut = Win(t, 2.2f, 2.5f);
+        float cy = Mathf.Lerp(40f - LogoH / 2f - 20f, LogoY, Back(rise)) + 30f * Ease(wordOut);
+        float kq = Win(t, Land, Land + 0.55f);
+        float squash = 0.09f * Mathf.Sin(kq * Mathf.PI * 3f) * (1f - kq);
+        float tilt = 5f * Mathf.Sin(kq * Mathf.PI * 4f) * (1f - kq);
+        float sc = 1f - 0.15f * wordOut;
+        logoRt.anchoredPosition = new Vector2(0f, cy - 40f); // from the line: the mask's bottom edge
+        logoRt.localScale = new Vector3(sc * (1f + squash), sc * (1f - squash), 1f);
+        logoRt.localRotation = Quaternion.Euler(0f, 0f, -tilt);
+        var lc = new Color(1f, 1f, 1f, t > 1.0f ? 1f - wordOut : 0f);
+        if (logoImg != null) logoImg.color = lc;
+        if (logoText != null) logoText.color = lc;
+        glowImg.color = new Color(0.24f, 1f, 0.48f, 0.32f * Ease(rise) * (1f - wordOut) * (0.85f + 0.15f * Mathf.Sin(t * 6f)));
+        float kb = Win(t, Land, Land + 0.5f);
+        bool popping = kb > 0f && kb < 1f;
+        ring.gameObject.SetActive(popping);
+        burst.gameObject.SetActive(popping);
+        if (popping)
+        {
+            float rs = Mathf.Lerp(260f, 900f, Ease(kb));
+            ring.sizeDelta = new Vector2(rs, rs);
+            ringImg.color = new Color(1f, 1f, 1f, 0.8f * (1f - kb) * (1f - kb));
+            burstImg.color = new Color(1f, 1f, 1f, 0.6f * (1f - kb));
+        }
+        float kp = Win(t, 1.65f, 2.05f);
         presents.color = new Color(1f, 1f, 1f, 0.6f * kp * (1f - wordOut));
         presents.characterSpacing = Mathf.Lerp(40f, 26f, kp);
 
@@ -269,10 +284,10 @@ internal static class Intro
             float u = (x + 0.5f) / 64f - 1f, v = (y + 0.5f) / 64f - 1f;
             return Fx.C32(1f, 1f, 1f, MathF.Exp(-(u * u + v * v) * 4.5f));
         }, true);
-        var bandTex = Fx.Texture(64, 4, (x, y) =>
+        var ringTex = Fx.Texture(128, 128, (x, y) =>
         {
-            float u = (x + 0.5f) / 32f - 1f;
-            return Fx.C32(1f, 1f, 1f, MathF.Exp(-u * u * 9f));
+            float u = (x + 0.5f) / 64f - 1f, v = (y + 0.5f) / 64f - 1f, r = MathF.Sqrt(u * u + v * v);
+            return Fx.C32(1f, 1f, 1f, Mathf.Clamp01((0.045f - MathF.Abs(r - 0.85f)) * 30f));
         }, true);
         var vignette = Fx.Texture(128, 128, (x, y) =>
         {
@@ -295,7 +310,7 @@ internal static class Intro
         vig.anchorMin = Vector2.zero; vig.anchorMax = Vector2.one; vig.offsetMin = vig.offsetMax = Vector2.zero;
         Raw(vig, vignette);
 
-        // the streak, its flare, the line, FABULEO
+        // the streak, its flare, the line, the logo
         line = Centered(root, "Line", 0f, 3f, 0f, 40f);
         lineImg = Raw(line, glowTex);
         lineImg.color = Color.clear;
@@ -303,14 +318,22 @@ internal static class Intro
         streakImg = Raw(streak, streakTex);
         flare = Centered(root, "Flare", 300f, 300f);
         flareImg = Raw(flare, glowTex);
-        glow = Centered(root, "Glow", 1100f, 300f, 0f, 86f);
+        glow = Centered(root, "Glow", 900f, 660f, 0f, LogoY);
         glowImg = Raw(glow, glowTex);
         glowImg.color = Color.clear;
-        wordRt = Centered(root, "Name", 1400f, 150f, 0f, 40f);
-        word = Ui.Label(wordRt, "FABULEO", Ui.semiBold, 128f, Color.clear, 0f, 0f, 1400f, 150f, TextAlignmentOptions.Center);
-        band = Centered(root, "Shine", 120f, 170f, 0f, 86f);
-        bandImg = Raw(band, bandTex);
-        band.localRotation = Quaternion.Euler(0f, 0f, -14f);
+        burst = Centered(root, "Burst", 700f, 700f, 0f, LogoY);
+        burstImg = Raw(burst, glowTex);
+        ring = Centered(root, "Ring", 260f, 260f, 0f, LogoY);
+        ringImg = Raw(ring, ringTex);
+        // the logo comes up out of the line: a mask whose bottom edge is the line
+        var mask = Ui.Node(root, "Logo mask");
+        Ui.Anchor(mask, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1000f, 700f));
+        mask.gameObject.AddComponent<RectMask2D>();
+        logoRt = Ui.Node(mask, "Logo");
+        Ui.Anchor(logoRt, new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(LogoW, LogoH));
+        var logoTex = Fx.EmbeddedTexture("fabuleo_logo.png", true);
+        if (logoTex != null) logoImg = Raw(logoRt, logoTex);
+        else logoText = Ui.Label(logoRt, "FABULEO", Ui.semiBold, 96f, Color.clear, -500f, 0f, 1241f, LogoH, TextAlignmentOptions.Center);
         var p = Centered(root, "Presents", 800f, 40f, 0f, -40f);
         presents = Ui.Label(p, "PRESENTS", Ui.medium, 22f, Color.clear, 0f, 0f, 800f, 40f, TextAlignmentOptions.Center);
 

@@ -50,7 +50,7 @@ Everything else is Flipping is Hard's own controls: flip into the ball to hit it
 - **The connection.** Matches run on their own Steam peer-to-peer channel, separate from the game's own netcode. The host runs the CPU players for everyone.
 
 ### Look and sound
-- **An intro** when the game starts, built from the live stadium: a light streak, FABULEO, a flash, and the title slamming down with the crowd roaring. Any key skips it.
+- **An intro** when the game starts, built from the live stadium: a light streak, the Fabuleo logo, a flash, and the title slamming down with the crowd roaring. Any key skips it.
 - **A new home screen.** A live 3D pitch floats in the sky with a demo match behind the menu, a player card with your goals, matches, fire shots and wins, and key hints. CLASSIC MENU brings back the normal menu (for speedruns).
 - **A whole stadium**, modeled in Blender: two tiers of steps, LED ribbons and screens, a roof ring, floodlights, dugouts and a floating rock under it all.
 - **A crowd of about 6,000 fans** in 144 groups. They murmur, sway, stand up for attacks, jump when their team scores, do Mexican waves, and celebrate at full time.
