@@ -91,6 +91,7 @@ internal static class Match
     {
         var me = EHS.PlayerRef.LocalPlayer;
         if (me == null) { Ui.Toast("Get into a level first"); return; }
+        if (!Party.FromLobby && !Party.Active) Party.LastHost = 0; // a match of our own: no lobby to go back to
         if (Exists) Cleanup(false);
         var p = Fx.N(me.transform.position);
         Create(new System.Random().Next(1, int.MaxValue), Me, FreeSpot(p), Minutes, BallSizeIndex);
@@ -211,6 +212,25 @@ internal static class Match
     }
 
     /// Back to the lobby on the pitch (host): after full time, or the LOBBY button.
+    /// Out of the world to the soccer home screen (where the 2D lobby is), through the game's own Save & Exit.
+    internal static bool ExitToHome()
+    {
+        try
+        {
+            foreach (var o in Object.FindObjectsOfType(Il2CppType.Of<EHS.GamePauseMenuController>(), true))
+            {
+                var p = o.TryCast<EHS.GamePauseMenuController>();
+                if (p == null) continue;
+                Plugin.Logger.LogInfo("full time: back to the lobby on the home screen");
+                Party.RejoinAfterMatch();
+                p.ExecuteSaveAndExitAction();
+                return true;
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("back to the home screen: " + e.Message); }
+        return false;
+    }
+
     internal static void BackToLobby()
     {
         if (!Exists || !IsHost || Phase == Phase.Warmup) return;
@@ -474,7 +494,9 @@ internal static class Match
                     Ball.Burst(Arena.BallStart, Color.white, 30, 6f);
                     break;
                 case Phase.Over:
-                    if (IsHost) BackToLobby(); // everyone stays at the stadium: the lobby on the pitch
+                    // a match from the 2D lobby: everyone back to it on the home screen (not an empty pitch)
+                    if (Party.Active || Party.LastHost != 0) { PhaseEnd = Now + 99999f; ExitToHome(); }
+                    else if (IsHost) BackToLobby(); // no 2D lobby: the stadium stays as the lobby
                     else PhaseEnd = Now + 99999f;
                     break;
             }

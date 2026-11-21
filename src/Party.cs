@@ -34,6 +34,12 @@ internal static class Party
     internal static readonly List<Member> Members = new();
     internal static readonly HashSet<ulong> Invited = new();
     internal static bool Launching;   // the host pressed START: the stadium is loading
+    internal static ulong LastHost;   // the host of the lobby this match came from (the way back after it)
+    static ulong rejoin;              // after the match: open that lobby again (us) or join it (a friend's)
+    static float rejoinAt;
+
+    /// Full time with "back to the lobby": once we're on the home screen, the same lobby again.
+    internal static void RejoinAfterMatch() { if (LastHost != 0) { rejoin = LastHost; rejoinAt = Time.unscaledTime + (LastHost == Net.Me ? 0.5f : 3f); } }
     internal static bool FromLobby;   // this load came from the 2D lobby (no in-game lobby menu after it)
     internal static int Version;      // bumped on every change (the lobby screen rebuilds)
     internal static int PreferredTeam = -1; // the team picked in the lobby, used when joining the match
@@ -156,6 +162,14 @@ internal static class Party
     {
         if (!Net.Ready()) return;
         float now = Time.unscaledTime;
+        if (Active) LastHost = HostId;
+        if (!Active && rejoin != 0 && MenuHook.InMenu && HomeUI.AtHome && !LoadScreen.Showing && now >= rejoinAt)
+        {
+            ulong h = rejoin;
+            rejoin = 0;
+            if (h == Net.Me) Host(); else Join(h);
+            Plugin.Logger.LogInfo("lobby: back after the match");
+        }
         if (!Active) { LookForInvites(now); return; }
         if (IsHost)
         {

@@ -86,7 +86,8 @@ internal static class Hud
         var lb2 = Ui.Fill(leave, Ui.rounded, Fx.C(0.06f, 0.07f, 0.1f, 0.85f), true);
         leaveLabel = Ui.Label(leave, "LOBBY", Ui.semiBold, 24f, Color.white, 0f, 0f, 260f, 64f, TextAlignmentOptions.Center);
         leaveLabel.characterSpacing = 4f;
-        Ui.Click(leave.gameObject, lb2, () => { finalDismissed = true; Match.BackToLobby(); Menu.Open(); }); // stays at the stadium: the menu has the way back
+        // back to the 2D lobby on the home screen (the game's own Save & Exit; the lobby stays open there)
+        Ui.Click(leave.gameObject, lb2, () => { finalDismissed = true; if (!Match.ExitToHome()) { Match.BackToLobby(); Menu.Open(); } });
         finalPanel.gameObject.SetActive(false);
     }
 
