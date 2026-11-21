@@ -14,7 +14,7 @@ namespace FIHSoccer;
 /// FIH Soccer for Flipping is Hard: a soccer pitch in the sky, a ball you hit with Flippy (the harder you hit it, the
 /// faster it flies, and a fast ball catches fire), a double jump on the pitch, goals, a scoreboard and a match clock,
 /// for you alone or for everyone in the lobby who has the mod (Steam peer-to-peer, outside the game's netcode).
-/// X opens the soccer menu.
+/// B opens the soccer menu.
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
@@ -25,7 +25,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra, StadiumDaylight, TeamColours, Intro;
     internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower, PurplePower;
     internal static ConfigEntry<int> TeamSize, CpuLevel;
-    internal static ConfigEntry<string> SoccerWorld, BotLook;
+    internal static ConfigEntry<string> SoccerWorld, BotLook, SoccerReturn;
     internal static ConfigEntry<int> SoccerSlot;
 
     public override void Load()
@@ -33,7 +33,7 @@ public class Plugin : BasePlugin
         Logger = Log;
         Folder = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         if (string.IsNullOrEmpty(Folder)) Folder = Path.Combine(Paths.PluginPath, "FIHSoccer");
-        MenuKey = Config.Bind("Keys", "Menu", Key.X, "Opens and closes the soccer menu (X: free in the game and in the other FIH mods).");
+        MenuKey = Config.Bind("Keys", "Menu", Key.B, "Opens and closes the soccer menu (B: free in the game and in the other FIH mods; Body Accessories uses X).");
         // 0.7.1 moved the menu from Insert (which plenty of keyboards don't have) to X: old settings follow once
         var keyVersion = Config.Bind("Internal", "KeyVersion", 0, "Which default keys this file was written with. Not a setting; leave it alone.");
         if (keyVersion.Value < 1)
@@ -41,6 +41,8 @@ public class Plugin : BasePlugin
             if (MenuKey.Value == Key.Insert) MenuKey.Value = Key.X;
             keyVersion.Value = 1;
         }
+        // 0.9.0: X is Body Accessories' panel key (both panels opened at once): the soccer menu moves to B
+
         DoubleJump = Config.Bind("Soccer", "DoubleJump", true, "A second jump in the air while you're on the pitch (Space again).");
         Fire = Config.Bind("Soccer", "FireEffects", true, "The ball catches fire when it flies fast.");
         FireSpeed = Config.Bind("Soccer", "FireSpeed", 16f, "Ball speed (m/s) where the fire starts.");
@@ -62,11 +64,17 @@ public class Plugin : BasePlugin
         AutoMatch = Config.Bind("Home", "StartMatchWhenPlaying", true, "After PLAY on the soccer home screen, start a match as soon as you're in the world (after JOIN: join the host's match).");
         QuickPlay = Config.Bind("Home", "QuickPlay", true, "PLAY goes straight to the pitch on the multiplayer save (it hosts a lobby your friends can join; your own runs are never touched). Off: the game's save list.");
         SoundVolume = Config.Bind("Soccer", "SoundVolume", 0.45f, "Volume of the soccer sounds (0 = off).");
+        SoccerReturn = Config.Bind("Internal", "ReturnFromPitch", "", "Where you were before your last match (a save made on the pitch brings you back there). Not a setting.");
         if (keyVersion.Value < 2)
         {
             // 0.7.2: quieter by default; the old default (0.8) follows once
             if (MathF.Abs(SoundVolume.Value - 0.8f) < 0.01f) SoundVolume.Value = 0.45f;
             keyVersion.Value = 2;
+        }
+        if (keyVersion.Value < 3)
+        {
+            if (MenuKey.Value == Key.X) MenuKey.Value = Key.B;
+            keyVersion.Value = 3;
         }
         SoccerWorld = Config.Bind("Home", "SoccerSave", "", "The save PLAY uses (its world id; made the first time in an empty slot, so your runs are never touched). Empty: pick one next time.");
         SoccerSlot = Config.Bind("Home", "SoccerSlotPending", -1, "Internal: the empty slot the soccer save was started in, until its world id is known.");

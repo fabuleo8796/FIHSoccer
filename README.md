@@ -20,7 +20,7 @@ Everyone who plays together needs FIH Soccer, the same version.
 
 | Key | What it does |
 |---|---|
-| **X** | The soccer menu: start, teams, settings, lobby, invites (changeable in the config) |
+| **B** | The soccer menu: start, teams, settings, lobby, invites (changeable in the config) |
 | Space, then Space in the air | Double jump (on the pitch only, once per jump) |
 | Backspace | Training: start the drill again |
 | Esc | Closes the soccer menu |
@@ -62,11 +62,11 @@ Everything else is Flipping is Hard's own controls: flip into the ball to hit it
 
 ## Settings
 
-In the soccer menu (X), in SOCCER SETTINGS on the home screen, or in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
+In the soccer menu (B), in SOCCER SETTINGS on the home screen, or in `BepInEx/config/com.fabuleo8796.fihsoccer.cfg`:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Keys / Menu | X | Opens and closes the soccer menu |
+| Keys / Menu | B | Opens and closes the soccer menu |
 | Soccer / DoubleJump | true | The double jump on the pitch |
 | Soccer / FireEffects | true | Fire on fast balls |
 | Soccer / FireSpeed | 16 | The ball speed (m/s) where the fire starts |

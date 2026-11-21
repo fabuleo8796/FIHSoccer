@@ -229,7 +229,13 @@ internal static class Match
     {
         if (!Exists) return;
         var me = EHS.PlayerRef.LocalPlayer;
-        if (!Joined && me != null) { returnPos = Fx.N(me.transform.position); hasReturn = true; }
+        if (!Joined && me != null)
+        {
+            returnPos = Fx.N(me.transform.position);
+            hasReturn = true;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            Plugin.SoccerReturn.Value = string.Format(ci, "{0},{1},{2}|{3},{4},{5}", Center.X, Center.Y, Center.Z, returnPos.X, returnPos.Y, returnPos.Z);
+        }
         Joined = true;
         MyTeam = team;
         Teleport(Arena.Spawn(team, (int)(Me % 3)));
@@ -254,7 +260,7 @@ internal static class Match
     {
         if (!Joined) return;
         Joined = false;
-        if (hasReturn) Teleport(returnPos);
+        if (hasReturn) { Teleport(returnPos); Plugin.SoccerReturn.Value = ""; }
         hasReturn = false;
         SendHelloAll();
         // nobody left to play with (alone, or the match is over anyway): the match ends here
@@ -324,7 +330,7 @@ internal static class Match
     static void Cleanup(bool sendBack)
     {
         if (Exists) closedId = Id;
-        if (sendBack && Joined && hasReturn) Teleport(returnPos);
+        if (sendBack && Joined && hasReturn) { Teleport(returnPos); Plugin.SoccerReturn.Value = ""; }
         Arena?.Destroy(); Ball?.Destroy();
         Bots.Clear();
         Training.Stop();
@@ -429,6 +435,8 @@ internal static class Match
         Lobby(now);
         Receive(now);
         PendingJoin();
+        ReturnFix(now);
+        VoidRescue(now);
         if (!Exists) return;
         Ball?.IgnorePlayers();
         Ball?.Tick(Time.deltaTime, now, cam);
@@ -697,6 +705,80 @@ internal static class Match
         host != Me && (Friends.AutoJoinHost || (lobby != 0 && Net.LobbyOwner(lobby) == host));
 
     static bool pendingJoin;
+    static IntPtr seenPlayer;
+    static float seenAt = -1f;
+
+    /// A world loaded with you standing where an old pitch was (a Save & Exit made during a match: the pitch is gone,
+    /// you'd fall for ever): back where you were before that match.
+    static void ReturnFix(float now)
+    {
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (me == null) { seenPlayer = IntPtr.Zero; return; }
+        if (me.Pointer != seenPlayer) { seenPlayer = me.Pointer; seenAt = now; return; }
+        if (seenAt < 0f || now - seenAt < 1.5f) return;
+        seenAt = -1f;
+        string saved = Plugin.SoccerReturn.Value;
+        if (!Exists && !MenuHook.InMenu) { rescueFrom = Fx.N(me.transform.position); rescueUntil = now + 25f; }
+        if (saved.Length == 0 || Exists) return;
+        try
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var parts = saved.Split('|');
+            var a = parts[0].Split(','); var b = parts[1].Split(',');
+            var pitch = new NV3(float.Parse(a[0], ci), float.Parse(a[1], ci), float.Parse(a[2], ci));
+            var back = new NV3(float.Parse(b[0], ci), float.Parse(b[1], ci), float.Parse(b[2], ci));
+            var p = Fx.N(me.transform.position);
+            var flat = new NV3(p.X - pitch.X, 0f, p.Z - pitch.Z);
+            if (flat.Length() < 300f && p.Y > pitch.Y - 400f)
+            {
+                Teleport(back);
+                Plugin.Logger.LogInfo("this save had you on an old pitch: back where you were before that match");
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("return from the pitch: " + e.Message); }
+        Plugin.SoccerReturn.Value = "";
+    }
+
+    static NV3 rescueFrom;
+    static float rescueUntil = -1f, nextRescueLook;
+
+    /// A save from an older version made on the pitch (nothing kept to bring you back): right after the world loads
+    /// you fall and there's nothing at all below. Onto the nearest solid ground around instead of falling for ever.
+    static void VoidRescue(float now)
+    {
+        if (rescueUntil < 0f) return;
+        var me = EHS.PlayerRef.LocalPlayer;
+        if (me == null || Exists || MenuHook.InMenu || now > rescueUntil) { rescueUntil = -1f; return; }
+        if (LoadScreen.Showing || now < nextRescueLook) return; // the soccer loading screen builds its own pitch
+        nextRescueLook = now + 0.5f;
+        var p = Fx.N(me.transform.position);
+        if (p.Y > rescueFrom.Y - 120f) return;
+        int mask = ~((1 << 9) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 31) | (1 << me.gameObject.layer));
+        if (Physics.Raycast(Fx.V(p), Vector3.down, 8000f, mask, QueryTriggerInteraction.Ignore)) { rescueUntil = -1f; return; } // a real fall
+        rescueUntil = -1f;
+        float[] rings = { 60f, 120f, 200f, 300f, 420f, 600f, 850f, 1200f, 1700f, 2400f, 3400f, 5000f };
+        foreach (float d in rings)
+        {
+            bool found = false;
+            NV3 best = default;
+            float bestDy = float.MaxValue;
+            for (int k = 0; k < 24; k++)
+            {
+                float a = k * MathF.PI / 12f;
+                var top = new Vector3(rescueFrom.X + MathF.Cos(a) * d, rescueFrom.Y + 400f, rescueFrom.Z + MathF.Sin(a) * d);
+                if (!Physics.Raycast(top, Vector3.down, out RaycastHit hit, 3000f, mask, QueryTriggerInteraction.Ignore)) continue;
+                if (hit.normal.y < 0.6f) continue;
+                var h = Fx.N(hit.point);
+                float dy = MathF.Abs(h.Y - rescueFrom.Y);
+                if (dy < bestDy) { bestDy = dy; best = h; found = true; }
+            }
+            if (!found) continue;
+            Teleport(best + new NV3(0f, 2f, 0f));
+            Plugin.Logger.LogInfo($"this save had you over the void (an old pitch): put on the ground {d:0} m away");
+            return;
+        }
+        Plugin.Logger.LogWarning("this save has you over the void and no ground was found around");
+    }
 
     /// The lobby host's match came in: join it once Flippy is in the world (the loading screen joins by itself).
     static void PendingJoin()

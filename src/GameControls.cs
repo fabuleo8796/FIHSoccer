@@ -14,9 +14,17 @@ internal static class GameControls
 
     public static bool Active { get; private set; }
 
+    static UnityEngine.CursorLockMode cursorWas = UnityEngine.CursorLockMode.None;
+    static bool cursorVisibleWas = true;
+    static UnityEngine.CursorLockMode lastLock = UnityEngine.CursorLockMode.None;
+    static bool lastVisible = true;
+
     public static void Pause()
     {
         if (Active && !waitingForRelease) return;
+        // the cursor as it was before this frame (another mod's panel on the same key, or our own full-time board,
+        // may already have freed it this frame)
+        if (!Active) { cursorWas = lastLock; cursorVisibleWas = lastVisible; }
         waitingForRelease = false;
         Active = true;
         try
@@ -44,6 +52,8 @@ internal static class GameControls
 
     public static void Tick(Keyboard keyboard, Mouse mouse)
     {
+        GuardCursor();
+        if (!Active) { lastLock = UnityEngine.Cursor.lockState; lastVisible = UnityEngine.Cursor.visible; }
         if (!waitingForRelease) return;
         if (keyboard != null && (keyboard.enterKey.isPressed || keyboard.numpadEnterKey.isPressed || keyboard.escapeKey.isPressed
                                  || keyboard[Plugin.MenuKey.Value].isPressed)) return;
@@ -55,6 +65,31 @@ internal static class GameControls
         paused.Clear();
         waitingForRelease = false;
         Active = false;
+        // in the world (not the main menu): the cursor locked and hidden again, as the game had it
+        if (!MenuHook.InMenu && EHS.PlayerRef.LocalPlayer != null)
+        {
+            UnityEngine.Cursor.lockState = cursorWas;
+            UnityEngine.Cursor.visible = cursorVisibleWas;
+            guardUntil = UnityEngine.Time.unscaledTime + 0.6f;
+            guardLogged = false;
+        }
+    }
+
+    static float guardUntil;
+    static bool guardLogged;
+
+    /// For a moment after our screens close, the cursor stays the way the game had it (something can take it back
+    /// in the frames right after).
+    static void GuardCursor()
+    {
+        if (guardUntil == 0f) return;
+        if (Active || UnityEngine.Time.unscaledTime > guardUntil || MenuHook.InMenu) { guardUntil = 0f; return; }
+        if (UnityEngine.Cursor.lockState != cursorWas || UnityEngine.Cursor.visible != cursorVisibleWas)
+        {
+            if (!guardLogged) { guardLogged = true; Plugin.Logger.LogInfo($"cursor taken back after closing ({UnityEngine.Cursor.lockState}): put back to {cursorWas}"); }
+            UnityEngine.Cursor.lockState = cursorWas;
+            UnityEngine.Cursor.visible = cursorVisibleWas;
+        }
     }
 
     /// The UI's pointing, clicking and scrolling stay on; everything else pauses.
