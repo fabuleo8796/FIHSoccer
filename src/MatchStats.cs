@@ -60,15 +60,16 @@ internal static class MatchStats
         var c = Match.Center;
         float dir = defending == 0 ? -1f : 1f;
         float gx = c.X + dir * Arena.L / 2f;
-        if (vel.X * dir < 6f) return false;
+        if (vel.X * dir < 8f) return false;
         float t = (gx - pos.X) / vel.X;
-        if (t <= 0f || t > 1.6f) return false;
+        if (t <= 0f || t > 1.2f) return false;
         float z = pos.Z + vel.Z * t - c.Z, y = pos.Y + vel.Y * t - 4.9f * t * t - c.Y;
-        return MathF.Abs(z) < Arena.GoalW / 2f + 0.5f && y < Arena.GoalH + 0.6f && y > -0.6f;
+        return MathF.Abs(z) < Arena.GoalW / 2f - 0.2f && y < Arena.GoalH - 0.1f && y > -0.3f; // it was going in
     }
 
     static void Callout(Line l)
     {
+        if (!Match.Joined || l.Team != Match.MyTeam) return; // only your team's saves get the call-out
         Hud.Callout("WHAT A SAVE!", l.Name.ToUpperInvariant(), l.Team == 0 ? Arena.Red : Arena.Blue);
         Sfx.Play("ooh", 0.5f, 1.05f, 0.5f);
         if (Match.Arena?.Crowd != null) Crowd.Ooh();

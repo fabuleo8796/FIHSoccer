@@ -261,6 +261,9 @@ internal static class Bots
         foreach (var b in All) b.Apply();
     }
 
+    /// Test command: -1 off, 0 red, 1 blue, 2 both on the centre spot standing still.
+    internal static int Posed = -1;
+
     internal static void Tick(float dt)
     {
         if (All.Count == 0) return;
@@ -276,6 +279,15 @@ internal static class Bots
         var oppGoal = C + new NV3(att * Arena.L / 2f, 0f, 0f);
         var ownGoal = C - new NV3(att * Arena.L / 2f, 0f, 0f);
         var bp = ball.Pos;
+        if (Posed >= 0)
+        {
+            // test command (trailer): one team's first CPU stands on the centre spot facing -Z, the rest far away
+            b.Vel = NV3.Zero; b.Y = 0f; b.Vy = 0f; b.Happy = false; b.ArmsUp = false;
+            bool shown = b.Index == 0 && (Posed == 2 || b.Team == Posed);
+            b.Pos = shown ? C + new NV3(Posed == 2 ? (b.Team == 0 ? -1.4f : 1.4f) : 0f, 0f, 0f) : C + new NV3(b.Team == 0 ? -20f : 20f, 0f, 14f + b.Index * 2f);
+            b.Face(b.Pos + new NV3(0f, 0f, -10f));
+            return;
+        }
         switch (Match.Phase)
         {
             case Phase.Kickoff:

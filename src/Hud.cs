@@ -15,6 +15,7 @@ internal static class Hud
     static GameObject root;
     static CanvasGroup boardGroup, bannerGroup;
     static TextMeshProUGUI red, blue, clock, banner, sub;
+    const float subSize = 36f;
     static RectTransform bannerRt;
     static float bannerUntil, bannerStart, countdownEnd;
     static bool built, finalPaused, finalDismissed;
@@ -122,6 +123,8 @@ internal static class Hud
         Build();
         banner.text = text;
         banner.color = color;
+        banner.fontSize = 150f;
+        sub.fontSize = subSize;
         sub.text = subtitle;
         bannerStart = Time.unscaledTime;
         bannerUntil = bannerStart + seconds;
@@ -217,7 +220,10 @@ internal static class Hud
     internal static void Callout(string text, string who, Color c)
     {
         if (countdownEnd != 0f || Time.unscaledTime < bannerUntil - 0.3f) return;
-        Show(text, who, c, 1.9f);
+        Show(text, who, c, 1.6f);
+        // smaller than a goal: a call-out, not the main event
+        banner.fontSize = 84f;
+        sub.fontSize = subSize * 0.8f;
     }
 
     internal static void Final(int r, int b)

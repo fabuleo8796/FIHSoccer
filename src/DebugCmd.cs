@@ -108,6 +108,7 @@ internal static class DebugCmd
             case "view": return View(arg);
             case "tcam": return TrailerCam.Command(arg);
             case "kitdump": return TeamKit.Dump();
+            case "posebots": Bots.Posed = arg == "red" ? 0 : arg == "blue" ? 1 : arg == "both" ? 2 : -1; return "posebots " + Bots.Posed;
             case "shot":
             {
                 // a special shot at the goal: shot blue|fire|purple|normal speed [height]
