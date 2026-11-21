@@ -41,6 +41,7 @@ internal static class Party
 
     static float nextSend, lastHeard, joinGiveUp, launchedAt = -1f, worldAt = -1f, nextGo, nextWaitToast, nextInviteLook;
     static ulong goLobby;
+    static bool listed; // a guest the host has put on its list (a state without us before that isn't a kick)
     static readonly Dictionary<ulong, float> inviteShown = new();
 
     internal static bool Active => Me != Role.None;
@@ -88,6 +89,7 @@ internal static class Party
 
     static void Reset()
     {
+        listed = false;
         Me = Role.None;
         HostId = 0;
         Members.Clear();
@@ -290,7 +292,7 @@ internal static class Party
             {
                 if (!IsHost) return;
                 var m = Members.Find(x => x.Id == from);
-                if (m == null) return;
+                if (m == null) { Handle(from, PJoin, r); return; }
                 int team = r.ReadByte(); bool ready = r.ReadBoolean();
                 m.Seen = now;
                 if (m.Team != team || m.Ready != ready) { m.Team = team; m.Ready = ready; Changed(); }
@@ -314,7 +316,15 @@ internal static class Party
                     if (m.Id == Net.Me && myTeam >= 0) { m.Team = myTeam; m.Ready = myReady; } // ours wins until the host has it
                     Members.Add(m);
                 }
-                if (!Members.Exists(m => m.Id == Net.Me)) { if (!first) { Ui.Toast("You left the lobby"); Reset(); Changed(); } return; }
+                if (!Members.Exists(m => m.Id == Net.Me))
+                {
+                    // not on the list yet (the host's hello came before our join): keep knocking
+                    if (listed) { Ui.Toast("You left the lobby"); Reset(); Changed(); return; }
+                    Members.Clear();
+                    lastHeard = now;
+                    return;
+                }
+                listed = true;
                 lastHeard = now;
                 if (launching && !Launching) Ui.Toast($"{Net.Name(host)} pressed START: loading the stadium…");
                 Launching = launching;

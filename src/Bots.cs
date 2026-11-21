@@ -322,6 +322,14 @@ internal static class Bots
         b.Vy -= 20f * dt;
         b.Y += b.Vy * dt;
         if (b.Y <= 0f) { b.Y = 0f; b.Vy = 0f; }
+        // stuck next to a slow ball (it happens: boards, other players, an odd angle): straight at it, and a poke
+        bool slowBall = ball.Speed < 2.5f && !ball.Frozen;
+        if (!waiting && b.Role == 0 && slowBall && Flat(b.Vel).Length() < 0.6f && Flat(bp - b.Pos).Length() < 6f)
+        {
+            if (b.StillSince < 0f) b.StillSince = now;
+            else if (now - b.StillSince > 0.9f) { b.Stuck = true; b.Target = bp; }
+        }
+        else { b.StillSince = -1f; if (!slowBall || b.Role != 0) b.Stuck = false; }
         if (!waiting) TryKick(b, now, att, ownGoal, oppGoal);
     }
 
@@ -385,6 +393,7 @@ internal static class Bots
             }
             case 0: // chaser
             {
+                if (b.Stuck) { b.Target = bp; return; } // stuck by a slow ball: straight at it
                 float lead = Math.Clamp(Flat(bp - b.Pos).Length() / Speed[lv], 0f, 0.8f) * (lv >= 2 ? 1f : 0.5f);
                 var aim = oppGoal + new NV3(0f, 0f, b.AimZ);
                 b.Target = Behind(b, bp, bv, r, aim, lead, out bool through);
@@ -432,7 +441,7 @@ internal static class Bots
         // in front of the ball or beside it: to its side first, then behind (AroundBall keeps the path off the ball)
         var perp = new NV3(-toAim.Z, 0f, toAim.X);
         if (NV3.Dot(perp, fromBall) < 0f) perp = -perp;
-        return pred + perp * (r + 1.6f) - toAim * (align < -0.3f ? 0.2f : 0.9f);
+        return pred + perp * (r + 1.3f) - toAim * (r + (align < -0.3f ? 0.4f : 1.0f));
     }
 
     /// A path to target that doesn't run into the ball: if the straight line passes too close to it, a point beside
@@ -448,9 +457,15 @@ internal static class Bots
         float t = Math.Clamp(NV3.Dot(c - f, seg) / len2, 0f, 1f);
         if (t <= 0.02f || t >= 0.98f) return target;
         if ((f + seg * t - c).Length() >= clear) return target;
-        var perp = NV3.Normalize(new NV3(-seg.Z, 0f, seg.X));
-        if (NV3.Dot(perp, f - c) < 0f) perp = -perp;
-        var w = ball + perp * clear * 1.3f;
+        // walk round the ball on the bot's side: 55 degrees further round from where it is now, towards the target
+        var fromC = f - c;
+        if (fromC.LengthSquared() < 1e-4f) fromC = new NV3(1f, 0f, 0f);
+        float a0 = MathF.Atan2(fromC.Z, fromC.X), a1 = MathF.Atan2(Flat(target).Z - c.Z, Flat(target).X - c.X);
+        float da = a1 - a0;
+        while (da > MathF.PI) da -= 2f * MathF.PI;
+        while (da < -MathF.PI) da += 2f * MathF.PI;
+        float a = a0 + Math.Clamp(da, -0.96f, 0.96f);
+        var w = ball + new NV3(MathF.Cos(a), 0f, MathF.Sin(a)) * (clear * 1.3f);
         var C = Match.Center;
         w.X = Math.Clamp(w.X, C.X - Arena.L / 2f + 0.5f, C.X + Arena.L / 2f - 0.5f);
         w.Z = Math.Clamp(w.Z, C.Z - Arena.W / 2f + 0.5f, C.Z + Arena.W / 2f - 0.5f);
@@ -512,9 +527,10 @@ internal static class Bots
         }
         else
         {
-            // a dribble (only lined up: no pushing it back the wrong way), calmer and not every moment
-            if (!facing) return;
-            var dir = NV3.Normalize(toward + toAim);
+            // a dribble (only lined up: no pushing it back the wrong way), calmer and not every moment; a stuck bot
+            // pokes it anyway, roughly forwards
+            if (!facing && !b.Stuck) return;
+            var dir = facing ? NV3.Normalize(toward + toAim) : NV3.Normalize(toward * 1.4f + toAim * 0.6f);
             vel = dir * (slow ? 7f + 1.5f * lv : 6f + 1.2f * lv) + new NV3(0f, 1.2f, 0f);
             cooldown = 0.7f;
         }
@@ -522,6 +538,8 @@ internal static class Bots
         if (NV3.Dot(Flat(vel), toward) < 0.25f * Flat(vel).Length()) return;
         if (header && kind == 0) vel += new NV3(0f, -2f, 0f); // headers go down
         Match.BotKick(vel, bp - toward * r, kind);
+        b.Stuck = false;
+        b.StillSince = -1f;
         b.NextKick = now + cooldown;
         b.KickAt = now;
     }
@@ -604,7 +622,8 @@ internal sealed class CpuBot
     internal NV3 Pos, Vel, Target;
     internal float Y, Vy, Yaw, NextThink, NextKick, KickAt = -9f, AimZ, ShotSeen = -9f;
     internal int Role;
-    internal bool ArmsUp, Happy, KeeperReact, WantJump;
+    internal bool ArmsUp, Happy, KeeperReact, WantJump, Stuck;
+    internal float StillSince = -1f;
     float hop;
     int pose = -1;
     bool happyShown;

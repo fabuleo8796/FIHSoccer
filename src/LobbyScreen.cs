@@ -14,7 +14,7 @@ namespace FIHSoccer;
 internal static class LobbyScreen
 {
     static GameObject go;
-    static RectTransform root, invitePanel, popup;
+    static RectTransform root, popup;
     static CanvasGroup group;
     static int builtVersion = -1;
     static float nextRebuild, shownAt = -1f, popupUntil;

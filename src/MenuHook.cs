@@ -87,7 +87,7 @@ internal static class MenuHook
     {
         RestoreHome();
         HomeUI.Hide();
-        if (LoadScreen.ArmedNow && Soccer) LoadScreen.Begin(); // the world keeps turning behind the loading screen
+        if (LoadScreen.ArmedNow && !Classic) LoadScreen.Begin(); // the world keeps turning behind the loading screen
         else { LoadScreen.Cancel(); MenuScene.Destroy(); } // the classic menu's Play (or an old click): the normal game, no soccer
         panels = null; home = null; root = null; homeGroup = null;
         Play = Join = Customize = Settings = Exit = null;

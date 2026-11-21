@@ -23,7 +23,7 @@ internal static class MenuScene
     static Light sun, oldSun;
     static readonly List<Bot> bots = new();
     static readonly System.Random rnd = new();
-    static float started, angle, goalUntil = -1f, kickoffUntil = -1f, fireUntil = -1f;
+    static float started, goalUntil = -1f, kickoffUntil = -1f, fireUntil = -1f;
     static bool visible = true;
     internal static int ScoreR, ScoreB, LastScorer = -1;
     internal static float LastGoalAt = -99f;
@@ -41,7 +41,6 @@ internal static class MenuScene
         try
         {
             started = Time.unscaledTime;
-            angle = MathF.PI * 235f / 180f;
             ScoreR = ScoreB = 0;
             LastScorer = -1;
             root = new GameObject("FIHSoccer Home World");
