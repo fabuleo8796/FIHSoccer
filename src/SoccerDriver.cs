@@ -62,6 +62,7 @@ public class SoccerDriver : MonoBehaviour
         GameControls.Tick(kb, mouse);
         var cam = Camera.main;
         Match.Tick(cam);
+        TeamKit.Tick(Time.unscaledTime);
         Friends.Tick();
         try { Party.Tick(); } catch (Exception e) { Plugin.Logger.LogWarning("lobby: " + e.Message); }
         Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);

@@ -22,7 +22,7 @@ public class Plugin : BasePlugin
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
-    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra, StadiumDaylight, TeamColours, Intro;
+    internal static ConfigEntry<bool> DoubleJump, Fire, SoccerHome, AutoMatch, QuickPlay, DebugCommands, Stadium, CrowdSounds, ClothNets, Ultra, StadiumDaylight, TeamColours, TeamKits, Intro;
     internal static ConfigEntry<float> FireSpeed, KickPower, SoundVolume, FirePower, DoubleJumpPower, PurplePower;
     internal static ConfigEntry<int> TeamSize, CpuLevel;
     internal static ConfigEntry<string> SoccerWorld, BotLook, SoccerReturn;
@@ -58,6 +58,7 @@ public class Plugin : BasePlugin
         StadiumDaylight = Config.Bind("Graphics", "StadiumDaylight", true, "Near the pitch: a clear midday look (white sun, blue sky, neutral colours) instead of the colours of the game area you came from (a late area tinted the whole stadium red). Only your game.");
         Ultra = Config.Bind("Graphics", "UltraRealistic", true, "Ultra realistic look at the pitch and on the soccer home screen: shiny materials and reflections, bumpy grass, bloom, richer colour, floodlight glow, crowd shadows. Only your game. Off if your FPS drops.");
         Intro = Config.Bind("Soccer", "Intro", true, "The intro when the game starts (once per launch; any key skips it).");
+        TeamKits = Config.Bind("Soccer", "TeamKits", true, "On the pitch every player wears their team's kit (red or blue) instead of their body skin; charms, hats, capes and the rest stay. Only looks: your skins aren't changed.");
         TeamColours = Config.Bind("Bots", "TeamColours", true, "The Muddy CPU players in their team's colour: a red Muddy and a blue Muddy (off: Muddy's own purple).");
         CrowdSounds = Config.Bind("Soccer", "CrowdSounds", true, "The crowd's murmur, its oohs on fire shots and its roar on goals.");
         SoccerHome = Config.Bind("Home", "SoccerHomeScreen", true, "Replace the game's home screen with the FIH Soccer one (off: the classic Flipping is Hard menu).");

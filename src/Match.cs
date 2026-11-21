@@ -535,7 +535,7 @@ internal static class Match
         foreach (var id in Net.LobbyMembers(lobby)) Net.Send(id, buf, buf.Length, true);
     }
 
-    static int LocalOwnerId()
+    internal static int LocalOwnerId()
     {
         try { var p = EHS.PlayerRef.LocalPlayer; return p != null ? p.OwnerId : -1; }
         catch { return -1; }

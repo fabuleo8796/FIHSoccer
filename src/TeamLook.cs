@@ -144,11 +144,11 @@ internal static class TeamLook
     }
 
     /// A CPU-readable copy of a texture (the game's aren't): drawn into a render texture and read back once.
-    static Texture2D Readable(Texture src)
+    internal static Texture2D Readable(Texture src, float max = 1024f)
     {
         if (src.dimension != TextureDimension.Tex2D) return null;
         int w = src.width, h = src.height;
-        float k = Mathf.Min(1f, 1024f / Mathf.Max(w, h)); // at most 1024: plenty for a 1.5 m CPU player
+        float k = Mathf.Min(1f, max / Mathf.Max(w, h)); // at most 1024 by default: plenty for a 1.5 m CPU player
         w = Mathf.Max(4, (int)(w * k)); h = Mathf.Max(4, (int)(h * k));
         var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         var was = RenderTexture.active;

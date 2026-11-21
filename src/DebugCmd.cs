@@ -107,6 +107,7 @@ internal static class DebugCmd
             case "npcparts": return NpcModel.Parts();
             case "view": return View(arg);
             case "tcam": return TrailerCam.Command(arg);
+            case "kitdump": return TeamKit.Dump();
             case "shot":
             {
                 // a special shot at the goal: shot blue|fire|purple|normal speed [height]

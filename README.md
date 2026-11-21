@@ -37,6 +37,7 @@ Everything else is Flipping is Hard's own controls: flip into the ball to hit it
 - **Double jump.** It's a strong fresh jump that keeps your speed and goes the way Flippy points.
 - **Matches.** Red against blue, with a kickoff countdown, goals, the final result and a rematch. Matches last 3, 5 or 10 minutes, and the ball comes in three sizes (Normal, Big, Mega).
 - **CPU players.** Bots fill each team up to 1v1, 2v2 or 3v3 around whoever plays, in four levels (Easy, Normal, Hard, Pro). They chase, shoot, dribble, head the ball, clear it, and keep goal with dives.
+  - **Team kits:** on the pitch every player wears a red or a blue jersey instead of their body skin. Charms, hats, capes, faces and effects stay yours, and your skin comes back when you leave. Only looks: your saved skins are never touched.
   - They're **Muddy**, the game's own NPC, copied from your game while it runs: a **red Muddy** and a **blue Muddy** in their team's colour.
 - **Training.** A goal, the double jump, blue, fire and purple shots, a flip reset and a fire goal. A card says what to do, and each drill moves on once you've done it.
 
@@ -67,6 +68,7 @@ In the soccer menu (B), in SOCCER SETTINGS on the home screen, or in `BepInEx/co
 | Setting | Default | What it does |
 |---|---|---|
 | Keys / Menu | B | Opens and closes the soccer menu |
+| Soccer / TeamKits | true | Everyone wears their team's red or blue kit on the pitch (charms, hats, capes and effects stay) |
 | Soccer / DoubleJump | true | The double jump on the pitch |
 | Soccer / FireEffects | true | Fire on fast balls |
 | Soccer / FireSpeed | 16 | The ball speed (m/s) where the fire starts |
