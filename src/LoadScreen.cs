@@ -240,9 +240,9 @@ internal static class LoadScreen
             if (joinMode)
             {
                 // into a friend's world: their match if it's on, else their lobby screen until they press START
-                if (Match.Exists && !Match.Joined) { var (r, b) = Match.Teams(); Ui.Safe(() => Match.Join(r <= b ? 0 : 1)); readyAt = now + 0.6f; }
+                if (Match.Exists && !Match.Joined) { var (r, b) = Match.Teams(); int team = Party.PreferredTeam >= 0 ? Party.PreferredTeam : r <= b ? 0 : 1; Ui.Safe(() => Match.Join(team)); readyAt = now + 0.6f; }
                 if (Match.Joined && now > readyAt) Done();
-                else if (!Match.Exists && since > 5f) { Done(); if (Net.CurrentLobby() != 0) Ui.Safe(Menu.Open); }
+                else if (!Match.Exists && since > 5f) { bool fromLobby = Party.FromLobby; Done(); if (!fromLobby && Net.CurrentLobby() != 0) Ui.Safe(Menu.Open); }
                 else if (since > 9f) Done();
             }
             else if (friends)
@@ -254,7 +254,7 @@ internal static class LoadScreen
                     Ui.Safe(() => Match.Start(true));
                     readyAt = now + 0.6f;
                 }
-                if ((Match.Exists && Match.Joined && now > readyAt) || since > 6f) { Done(); Ui.Safe(Menu.Open); }
+                if ((Match.Exists && Match.Joined && now > readyAt) || since > 6f) { bool fromLobby = Party.FromLobby; Done(); if (!fromLobby) Ui.Safe(Menu.Open); } // from the 2D lobby: straight to the kickoff
             }
             else if (!Plugin.AutoMatch.Value) Done();
             else
@@ -319,6 +319,8 @@ internal static class LoadScreen
     {
         if (doneAt >= 0f) return;
         doneAt = Time.unscaledTime;
+        Party.PreferredTeam = -1; // the 2D lobby's team choice has been used
+        Party.FromLobby = false;
         Ui.Safe(Match.Kickoff); // the countdown starts now, as the screen fades, so it's seen
     }
 }

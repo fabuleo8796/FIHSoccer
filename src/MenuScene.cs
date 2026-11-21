@@ -74,6 +74,7 @@ internal static class MenuScene
             if (sun != null && RenderSettings.sun == sun) RenderSettings.sun = oldSun;
         }
         catch { /* the scene with the old sun may be gone */ }
+        HomeHero.Clear();
         arena?.Destroy();
         ball?.Destroy();
         if (root != null) Object.Destroy(root);
@@ -113,8 +114,8 @@ internal static class MenuScene
                 go.transform.SetParent(root.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
-                go.transform.localScale = new Vector3 { x = 2f, y = 2f, z = 2f };
-                var home = Center + new NV3(side * (5f + k * 7f), 1.7f, (k - 1) * 7f);
+                go.transform.localScale = new Vector3 { x = 1.3f, y = 1.3f, z = 1.3f };
+                var home = Center + new NV3(side * (5f + k * 7f), 1.7f, -2f - k * 4.5f);
                 bots.Add(new Bot { Go = go, Team = team, Pos = home, Home = home, Phase = k + team * 3 });
             }
         }
@@ -126,14 +127,7 @@ internal static class MenuScene
         Object.DontDestroyOnLoad(camGo);
         camGo.hideFlags = HideFlags.HideAndDontSave;
         cam = camGo.AddComponent<Camera>();
-        try
-        {
-            var data = camGo.AddComponent<UniversalAdditionalCameraData>();
-            data.renderPostProcessing = false;
-            data.antialiasing = AntialiasingMode.None;
-            data.renderShadows = true;
-        }
-        catch (Exception e) { Plugin.Logger.LogWarning("home camera URP data: " + e.Message); }
+        HomeHero.SetupCamera(cam); // HDR, bloom, colour, depth of field: its own volume
         cam.fieldOfView = 50f;
         cam.nearClipPlane = 0.3f;
         cam.farClipPlane = 1600f;
@@ -150,7 +144,7 @@ internal static class MenuScene
         int w = Math.Max(640, Screen.width), h = Math.Max(360, Screen.height);
         if (rt != null && rt.width == w && rt.height == h) return;
         if (rt != null) { cam.targetTexture = null; rt.Release(); Object.Destroy(rt); }
-        rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { name = "FIHSoccer Home", hideFlags = HideFlags.HideAndDontSave, antiAliasing = 2 };
+        rt = new RenderTexture(w, h, 24, RenderTextureFormat.DefaultHDR) { name = "FIHSoccer Home", hideFlags = HideFlags.HideAndDontSave, antiAliasing = 1 };
         rt.Create();
         cam.targetTexture = rt;
     }
@@ -177,6 +171,7 @@ internal static class MenuScene
         if (root == null || !visible) return;
         float now = Time.unscaledTime;
         Target();
+        HomeHero.Tick(root.transform);
         Camera_(dt, now);
         Demo(dt, now);
         ball.Tick(dt, now, cam);
@@ -191,19 +186,28 @@ internal static class MenuScene
         ball.Fly(Time.unscaledTime);
     }
 
-    /// Orbits the pitch, aimed a little left of its centre so the pitch sits on the right, clear of the menu. A swoop
-    /// down at the start, and a little parallax with the mouse. With the stadium it swoops in over the roof and ends
-    /// inside the bowl like a cable camera (radius 26, above the front rows and inside the roof's inner edge); it
-    /// drops late (k cubed), so it stays above the roof until it's past it.
+    /// Where the home camera ends up: low on the pitch, looking across it, your Flippy on the right third.
+    internal static NV3 HeroCameraPos => HomeHero.Spot + new NV3(2.3f, 1.5f, 6.6f);
+
+    static NV3 Yaw(NV3 v, float a) => new(v.X * MathF.Cos(a) - v.Z * MathF.Sin(a), v.Y, v.X * MathF.Sin(a) + v.Z * MathF.Cos(a));
+
+    /// The home camera: a swoop down from over the stadium (it drops late, so it stays above the roof) into a low shot
+    /// across the pitch with your Flippy on the right, like the game's own main menu; then a slow sway, and a little
+    /// parallax with the mouse.
     static void Camera_(float dt, float now)
     {
         float t = now - started;
-        angle += dt * 0.035f;
-        float k = Mathf.Clamp01(t / 3.5f);
-        k = 1f - (1f - k) * (1f - k) * (1f - k);
-        bool stadium = Plugin.Stadium.Value;
-        float radius = 88f + ((stadium ? 26f : 50f) - 88f) * k;
-        float height = stadium ? 42f + (16f - 42f) * k * k * k : 42f + (14f - 42f) * k;
+        float k = Mathf.Clamp01(t / 4.0f);
+        float kx = 1f - (1f - k) * (1f - k) * (1f - k);
+        float ky = k * k * (3f - 2f * k);
+        ky = ky * ky;
+        var spot = HomeHero.Spot;
+        float sway = 6f * Mathf.Deg2Rad * MathF.Sin(t * 0.16f);
+        var endPos = spot + Yaw(new NV3(2.3f, 1.5f, 6.6f), sway);
+        var endLook = spot + new NV3(0f, 1.05f, 0f) + Yaw(new NV3(2.7f, 0f, -6.5f), sway);
+        var startPos = Center + new NV3(38f, 44f, 62f);
+        var pos = new NV3(startPos.X + (endPos.X - startPos.X) * kx, startPos.Y + (endPos.Y - startPos.Y) * ky, startPos.Z + (endPos.Z - startPos.Z) * kx);
+        var look = NV3.Lerp(Center, endLook, kx);
         float mx = 0f, my = 0f;
         var mouse = Mouse.current;
         if (mouse != null && Screen.width > 0)
@@ -212,13 +216,12 @@ internal static class MenuScene
             mx = Mathf.Clamp(m.x / Screen.width * 2f - 1f, -1f, 1f);
             my = Mathf.Clamp(m.y / Screen.height * 2f - 1f, -1f, 1f);
         }
-        float a = angle + mx * 0.035f;
-        var pos = Center + new NV3(radius * MathF.Cos(a), height + my * 1.5f, radius * MathF.Sin(a));
-        var f = NV3.Normalize(Center - pos);
+        var f = NV3.Normalize(look - pos);
         var right = NV3.Normalize(NV3.Cross(NV3.UnitY, f));
-        var target = Center + new NV3(0f, 2f, 0f) - right * 10f;
+        pos += (right * (mx * 0.35f) + new NV3(0f, my * 0.18f, 0f)) * kx;
+        cam.fieldOfView = 50f - 8f * kx;
         camGo.transform.position = Fx.V(pos);
-        camGo.transform.rotation = Quaternion.LookRotation(Fx.V(target - pos), Vector3.up);
+        camGo.transform.rotation = Quaternion.LookRotation(Fx.V(look - pos), Vector3.up);
     }
 
     /// The gems' match: the nearest gem of each team chases the ball and kicks it at the other goal (sometimes a fire
@@ -258,7 +261,7 @@ internal static class MenuScene
             bot.Vel += (desired - bot.Vel) * MathF.Min(1f, dt * 4f);
             bot.Pos += bot.Vel * dt;
             bot.Pos.X = Math.Clamp(bot.Pos.X, Center.X - Arena.L / 2f + 1f, Center.X + Arena.L / 2f - 1f);
-            bot.Pos.Z = Math.Clamp(bot.Pos.Z, Center.Z - Arena.W / 2f + 1f, Center.Z + Arena.W / 2f - 1f);
+            bot.Pos.Z = Math.Clamp(bot.Pos.Z, Center.Z - Arena.W / 2f + 1f, Center.Z + 1.5f); // the far half: clear of your Flippy and the camera
             bot.Pos.Y = Center.Y + 1.7f + 0.12f * MathF.Sin(now * 3f + bot.Phase);
             bot.Go.transform.position = Fx.V(bot.Pos);
             bot.Go.transform.rotation = Quaternion.Euler(0f, (now * 120f + bot.Phase * 50f) % 360f, 0f);

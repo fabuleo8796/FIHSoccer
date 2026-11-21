@@ -63,6 +63,7 @@ public class SoccerDriver : MonoBehaviour
         var cam = Camera.main;
         Match.Tick(cam);
         Friends.Tick();
+        try { Party.Tick(); } catch (Exception e) { Plugin.Logger.LogWarning("lobby: " + e.Message); }
         Effects.Tick(Time.unscaledDeltaTime, MenuScene.Cam != null ? MenuScene.Cam : cam);
         try { StadiumSky.Tick(Time.unscaledTime); }
         catch (Exception e) { if (!loggedHome) { loggedHome = true; Plugin.Logger.LogError("stadium daylight: " + e); } }
@@ -89,6 +90,7 @@ public class SoccerDriver : MonoBehaviour
             MenuHook.Tick();
             MenuScene.Tick(dt);
             HomeUI.Tick(dt);
+            LobbyScreen.Tick();
             Intro.Tick();
             LoadScreen.Tick();
         }

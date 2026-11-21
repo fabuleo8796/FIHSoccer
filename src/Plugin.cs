@@ -18,7 +18,7 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.8.1";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.9.0";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;

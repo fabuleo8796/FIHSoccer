@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+- A new home screen: your own Flippy (your equipped skins, charm and accessories) stands on the soccer pitch, like on the game's real main menu, with a realistic look (HDR, bloom, colour, a soft depth of field) and a camera that swoops into the stadium.
+- A 2D lobby: HOST A MATCH opens a lobby right on the home screen. Friends join from JOIN FRIENDS or an invite pop-up, pick their team and press READY, and nobody loads into a world until the host presses START. Then everyone lands in the stadium together and the kickoff waits until all players are in.
+
 ## 0.8.1
 - The intro opens with Fabuleo's logo: it pops up out of the light line with a bounce, a ring and a flash.
 

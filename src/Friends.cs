@@ -22,6 +22,8 @@ internal static class Friends
         public ulong Id, Lobby;
         public string Name = "", Version = "", Where = "";
         public bool Hosting, SoccerLobby;
+        public ulong PartyHost; // the 2D lobby they're in (its host), 0: none
+        public int PartyCount;
         public int Players;
     }
 
@@ -109,7 +111,8 @@ internal static class Friends
             nextMark = now + 8f;
             lobby = Net.CurrentLobby();
             looked = true;
-            Net.SetRichPresence("fihsoccer", $"{Plugin.Version}|{Where}|{lobby}");
+            Net.SetRichPresence("fihsoccer", $"{Plugin.Version}|{(Party.Active ? "party" : Where)}|{lobby}|{Party.PresenceTag}");
+            Net.SetRichPresence("fihsoccer_inv", Party.InviteTag);
             if (lobby != 0 && Net.LobbyOwner(lobby) == Net.Me)
             {
                 Net.SetLobbyData(lobby, "fihsoccer", Plugin.Version);
@@ -150,6 +153,8 @@ internal static class Friends
             var f = new Friend { Id = id, Lobby = lobby, Name = Net.Name(id) };
             f.Version = parts[0].Length > 0 ? parts[0] : lobbyMark;
             f.Where = parts.Length > 1 ? parts[1] : "";
+            if (parts.Length > 3) ulong.TryParse(parts[3], out f.PartyHost);
+            if (parts.Length > 4) int.TryParse(parts[4], out f.PartyCount);
             if (lobby != 0 && lobbyMark.Length > 0)
             {
                 f.SoccerLobby = true;
@@ -161,7 +166,7 @@ internal static class Friends
         List.Sort((a, b) => Rank(b).CompareTo(Rank(a)));
     }
 
-    static int Rank(Friend f) => f.Hosting ? 3 : f.SoccerLobby ? 2 : f.Lobby != 0 ? 1 : 0;
+    static int Rank(Friend f) => f.PartyHost != 0 ? 4 : f.Hosting ? 3 : f.SoccerLobby ? 2 : f.Lobby != 0 ? 1 : 0;
 
     internal static string Signature()
     {
@@ -171,8 +176,13 @@ internal static class Friends
         return sb.ToString();
     }
 
+    /// Our presence again right away (the lobby changed).
+    internal static void MarkNow() => nextMark = 0f;
+
     internal static string Status(Friend f)
     {
+        if (f.PartyHost != 0 && f.PartyHost == f.Id) return $"Hosting a lobby  ·  {Math.Max(1, f.PartyCount)} / {Party.Max} players";
+        if (f.PartyHost != 0) return $"In {Net.Name(f.PartyHost)}'s lobby  ·  {Math.Max(1, f.PartyCount)} / {Party.Max}";
         string v = f.Version.Length > 0 && f.Version != Plugin.Version ? $"  ·  has {f.Version}, you {Plugin.Version}" : "";
         string where = f.Where == "match" ? "in a match" : "waiting for players";
         if (f.Hosting) return $"Hosting  ·  {Math.Max(1, f.Players)} in the lobby  ·  {where}{v}";

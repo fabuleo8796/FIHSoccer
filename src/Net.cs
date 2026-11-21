@@ -19,6 +19,15 @@ internal static unsafe class Net
     [DllImport(Lib)] static extern int SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel(IntPtr self, int channel, IntPtr* messages, int max);
     [DllImport(Lib)] static extern void SteamAPI_SteamNetworkingMessage_t_Release(IntPtr message);
     [DllImport(Lib)] static extern void SteamAPI_SteamNetworkingIdentity_SetSteamID64(Identity* self, ulong id);
+    [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] static extern bool SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(IntPtr self, Identity* who);
+
+    /// Lets this player's messages in before we've written to them (the lobby: they knock first).
+    internal static void Accept(ulong id)
+    {
+        if (Me == 0 || id == 0 || messages == IntPtr.Zero) return;
+        try { var who = new Identity(); SteamAPI_SteamNetworkingIdentity_SetSteamID64(&who, id); SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(messages, &who); }
+        catch { }
+    }
     [DllImport(Lib)] static extern IntPtr SteamAPI_SteamMatchmaking_v009();
     [DllImport(Lib)] static extern int SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(IntPtr self, ulong lobby);
     [DllImport(Lib)] static extern ulong SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(IntPtr self, ulong lobby, int index);

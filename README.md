@@ -10,7 +10,7 @@ Made by **Fabuleo8796**. MIT licensed.
 2. Unzip `FIHSoccer-<version>.zip` into the game folder (the one with `Flipping is Hard.exe`). You end up with `BepInEx/plugins/FIHSoccer/FIHSoccer.dll` and `BepInEx/plugins/FIHSoccer/fihsoccer_glow`.
 3. Start the game. After the intro, the main menu is the FIH Soccer home screen:
    - **PLAY**: solo, straight to the pitch against the CPU.
-   - **HOST A MATCH**: your own lobby at the stadium. Invite friends, then press START MATCH.
+   - **HOST A MATCH**: a lobby right on the home screen. Invite friends, they pick a team and press READY, you press START and everyone loads into the stadium together.
    - **JOIN FRIENDS**: your Steam friends who are playing FIH Soccer, each with a JOIN button.
    - **TRAINING**: the basics, one drill at a time.
 

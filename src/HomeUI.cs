@@ -41,6 +41,8 @@ internal static class HomeUI
     static CanvasGroup goalGroup;
 
     internal static bool PanelOpen => panelOpen || friendsOpen;
+    internal static bool AtHome => built && homeOn;
+    static bool hiddenForLobby;
 
     // ---------------------------------------------------------------- show and hide
 
@@ -212,7 +214,7 @@ internal static class HomeUI
             y += 70f;
             delay += 0.06f;
         }
-        Row("HOST A MATCH", "WAIT FOR FRIENDS", () => LoadScreen.QuickStart(true));
+        Row("HOST A MATCH", "LOBBY", Party.Host);
         Row("JOIN FRIENDS", "WHO'S PLAYING", OpenFriends);
         Row("TRAINING", "THE BASICS", () => { LoadScreen.QuickStart(); LoadScreen.TrainingNext = true; });
         if (MenuHook.Customize != null) Row("CUSTOMIZE", "SKINS", () => MenuHook.Press(MenuHook.Customize));
@@ -452,14 +454,15 @@ internal static class HomeUI
             Ui.Label(av, initial, Ui.semiBold, 26f, f.SoccerLobby ? Ui.AccentText : Color.white, 0f, 0f, 56f, 56f, TextAlignmentOptions.Center);
             Ui.Label(row, f.Name, Ui.semiBold, 24f, Color.white, 92f, 14f, 410f, 34f).overflowMode = TextOverflowModes.Ellipsis;
             Ui.Label(row, Friends.Status(f), Ui.medium, 16f, f.Hosting ? Ui.Accent : Ui.Dim, 92f, 50f, 420f, 26f).overflowMode = TextOverflowModes.Ellipsis;
-            if (f.Lobby != 0)
+            if (f.PartyHost != 0 || f.Lobby != 0)
             {
                 var b = Ui.At(row, "Join " + f.Name, 522f, 21f, 140f, 48f);
                 var bb = Ui.Fill(b, Ui.rounded, Ui.Accent, true);
                 Ui.Label(b, "JOIN", Ui.semiBold, 22f, Ui.AccentText, 0f, 0f, 140f, 48f, TextAlignmentOptions.Center).characterSpacing = 3f;
                 ulong lobby = f.Lobby;
                 string name = f.Name;
-                Ui.Click(b.gameObject, bb, () => { CloseFriends(); Friends.Join(lobby, name); });
+                ulong party = f.PartyHost;
+                Ui.Click(b.gameObject, bb, () => { CloseFriends(); if (party != 0) Party.Join(party); else Friends.Join(lobby, name); });
             }
             else Ui.Label(row, "NOT HOSTING", Ui.semiBold, 14f, Ui.Dim, 0f, 0f, 660f, 90f, TextAlignmentOptions.MidlineRight).characterSpacing = 4f;
             y += 100f;
@@ -467,7 +470,7 @@ internal static class HomeUI
         if (Friends.List.Count == 0)
         {
             Ui.Label(friendsList, Net.Ready() ? "No friends with FIH Soccer online right now" : "Waiting for Steam…", Ui.semiBold, 24f, Ui.Ink, 0f, 170f, 680f, 40f, TextAlignmentOptions.Center);
-            var l = Ui.Label(friendsList, "When a friend presses HOST A MATCH, they show up here with a JOIN button. Or host one yourself and invite them.", Ui.medium, 18f, Ui.Dim, 60f, 218f, 560f, 60f, TextAlignmentOptions.Center);
+            var l = Ui.Label(friendsList, "When a friend presses HOST A MATCH, their lobby shows up here with a JOIN button. Or host one yourself and invite them.", Ui.medium, 18f, Ui.Dim, 60f, 218f, 560f, 60f, TextAlignmentOptions.Center);
             l.enableWordWrapping = true;
         }
         if (Friends.OthersWithoutMod > 0)
@@ -536,6 +539,10 @@ internal static class HomeUI
     internal static void Tick(float dt)
     {
         if (!built) return;
+        // the 2D lobby takes the screen: the menu column goes (and slides back in after)
+        bool lobby = LobbyScreen.Visible && LobbyScreen.HasLobby;
+        if (lobby && uiGo.activeSelf) { uiGo.SetActive(false); hiddenForLobby = true; ClosePanel(); CloseFriends(); }
+        else if (!lobby && hiddenForLobby) { hiddenForLobby = false; if (homeOn) { uiGo.SetActive(true); shownAt = -1f; } }
         if (bgGo.activeSelf)
         {
             var tex = MenuScene.Texture;

@@ -97,7 +97,7 @@ internal static class Match
         TimeLeft = Minutes * 60f;
         ScoreR = ScoreB = 0;
         Ball.Owner = Me;
-        Join(Teams().red <= Teams().blue ? 0 : 1);
+        Join(Party.PreferredTeam >= 0 ? Party.PreferredTeam : Teams().red <= Teams().blue ? 0 : 1);
         if (warmup) SetPhase(Phase.Warmup, 99999f);
         else SetPhase(Phase.Kickoff, LoadScreen.Showing ? 9999f : 3f); // behind the loading screen it waits for it to lift
         SendMatch();
@@ -568,6 +568,7 @@ internal static class Match
     {
         using var r = new BinaryReader(new MemoryStream(data));
         byte type = r.ReadByte();
+        if (type >= 30 && type < 40) { Party.Handle(from, type, r); return; } // the 2D lobby: before the match
         if (type == MHello)
         {
             if (lobby == 0 || !Net.LobbyMembers(lobby).Contains(from)) return;
@@ -681,7 +682,7 @@ internal static class Match
         if (EHS.PlayerRef.LocalPlayer == null || LoadScreen.Showing) return;
         pendingJoin = false;
         var (tr, tb) = Teams();
-        Join(tr <= tb ? 0 : 1);
+        Join(Party.PreferredTeam >= 0 ? Party.PreferredTeam : tr <= tb ? 0 : 1); // the team picked in the 2D lobby
         Menu.Close();
         Ui.Toast(Phase == Phase.Warmup ? $"⚽ You're in {Net.Name(Host)}'s lobby on the pitch: warm up!" : $"⚽ {Net.Name(Host)} started the match: you're in!");
         Plugin.Logger.LogInfo("joined the lobby host's match by itself");
