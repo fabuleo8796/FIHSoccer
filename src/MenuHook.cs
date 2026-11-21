@@ -62,6 +62,7 @@ internal static class MenuHook
 
     static void Entered()
     {
+        Match.Quit(); // Save & Exit from a match: back in the menu, the match is over (it doesn't carry on)
         homeGroup = null;
         homeHidden = false;
         try
@@ -86,8 +87,8 @@ internal static class MenuHook
     {
         RestoreHome();
         HomeUI.Hide();
-        if (LoadScreen.Armed) LoadScreen.Begin(); // the world keeps turning behind the loading screen
-        else MenuScene.Destroy();
+        if (LoadScreen.ArmedNow && Soccer) LoadScreen.Begin(); // the world keeps turning behind the loading screen
+        else { LoadScreen.Cancel(); MenuScene.Destroy(); } // the classic menu's Play (or an old click): the normal game, no soccer
         panels = null; home = null; root = null; homeGroup = null;
         Play = Join = Customize = Settings = Exit = null;
         Others.Clear();
@@ -161,7 +162,7 @@ internal static class MenuHook
     {
         Classic = on;
         if (!on && !Plugin.SoccerHome.Value) Plugin.SoccerHome.Value = true;
-        if (on) { HomeUI.ClassicMode(); MenuScene.SetVisible(false); }
+        if (on) { HomeUI.ClassicMode(); MenuScene.SetVisible(false); LoadScreen.Cancel(); Party.Leave(); }
         else if (InMenu) { MenuScene.Enter(); HomeUI.Show(); }
         Plugin.Logger.LogInfo(on ? "classic menu" : "FIH Soccer home screen");
     }

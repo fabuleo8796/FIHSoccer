@@ -40,9 +40,15 @@ internal static class LoadScreen
     internal static void Arm(bool join)
     {
         Armed = true;
+        armedAt = Time.unscaledTime;
         joinMode = join;
         friends = false;
     }
+
+    static float armedAt = -999f;
+
+    /// Only a load started from our own buttons in the last minute counts: the classic menu's Play is the normal game.
+    internal static bool ArmedNow => Armed && Time.unscaledTime - armedAt < 60f;
 
     internal static bool Showing => go != null && go.activeSelf;
 

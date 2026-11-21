@@ -259,6 +259,16 @@ internal static class Match
         Notify();
     }
 
+    /// Left the world (Save & Exit, the main menu): the match ends for good; the others hear it ended.
+    internal static void Quit()
+    {
+        if (!Exists) return;
+        if (IsHost) Broadcast(w => { w.Write(MEnd); w.Write(Id); w.Write(ScoreR); w.Write(ScoreB); }, true);
+        Training.Stop();
+        Cleanup(false);
+        Plugin.Logger.LogInfo("left the world: the match is over");
+    }
+
     internal static void ResetBall()
     {
         if (!Exists) return;
