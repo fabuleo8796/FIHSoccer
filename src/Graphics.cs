@@ -75,7 +75,7 @@ internal static class UltraLook
         {
             if (!on) return;
             volumeGo = new GameObject("FIHSoccer Ultra Volume");
-            Object.DontDestroyOnLoad(volumeGo);
+            Own.Keep(volumeGo);
             volumeGo.hideFlags = HideFlags.HideAndDontSave;
             volumeGo.layer = 11; // VolumeLayer: what the game camera's volume mask sees (FIH Ultra found it)
             volume = volumeGo.AddComponent<Volume>();
@@ -194,7 +194,7 @@ internal static class UltraLook
         if (probe == null)
         {
             probeGo = new GameObject("FIHSoccer Reflections");
-            Object.DontDestroyOnLoad(probeGo);
+            Own.Keep(probeGo);
             probeGo.hideFlags = HideFlags.HideAndDontSave;
             probe = probeGo.AddComponent<ReflectionProbe>();
             probe.mode = ReflectionProbeMode.Realtime;
@@ -226,7 +226,7 @@ internal static class UltraLook
         public Halos()
         {
             go = new GameObject("FIHSoccer Floodlight halos");
-            Object.DontDestroyOnLoad(go);
+            Own.Keep(go);
             go.hideFlags = HideFlags.HideAndDontSave;
             mesh = new Mesh { name = "FIHSoccer halos", hideFlags = HideFlags.HideAndDontSave };
             mesh.MarkDynamic();

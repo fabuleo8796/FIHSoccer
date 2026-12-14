@@ -437,7 +437,7 @@ internal sealed class FireShell
     {
         var parts = Models.Get("fireshot");
         go = new GameObject("FIHSoccer Fire shell");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         var list = new List<Layer>();
         foreach (var p in parts)
         {

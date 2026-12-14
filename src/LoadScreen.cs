@@ -143,7 +143,7 @@ internal static class LoadScreen
         if (go != null) return;
         Ui.Build();
         go = new GameObject("FIHSoccer Loading");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 32767; // the top (the game's own fade canvas is switched off while we show)

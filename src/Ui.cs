@@ -44,7 +44,7 @@ internal static class Ui
         circle = MakeRounded(64, 32);
 
         toast = new GameObject("FIHSoccer Toast");
-        Object.DontDestroyOnLoad(toast);
+        Own.Keep(toast);
         var canvas = toast.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 32700; // over other mods' overlays
@@ -255,7 +255,7 @@ internal static class Ui
     {
         if (EventSystem.current != null) return;
         var go = new GameObject("FIHSoccer Events");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         go.AddComponent<EventSystem>();
         go.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
         Plugin.Logger.LogInfo("No EventSystem in this scene: added one for the soccer menu");

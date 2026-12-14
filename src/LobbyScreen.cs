@@ -49,7 +49,7 @@ internal static class LobbyScreen
         if (go != null) return;
         Ui.Build();
         go = new GameObject("FIHSoccer Lobby");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 32010; // over the home screen's column

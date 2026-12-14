@@ -43,7 +43,7 @@ internal sealed class Ball
     {
         Radius = radius;
         Go = new GameObject("FIHSoccer Ball");
-        Object.DontDestroyOnLoad(Go);
+        Own.Keep(Go);
         Go.transform.position = Fx.V(at);
         try { Models.Spawn("ball", Go.transform); } // modeled in Blender: radius 1, scaled to the ball's size
         catch (Exception e) { Plugin.Logger.LogError("ball model: " + e); }

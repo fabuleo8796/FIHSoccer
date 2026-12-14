@@ -258,7 +258,7 @@ internal static class Intro
         if (go != null) return;
         Ui.Build();
         go = new GameObject("FIHSoccer Intro");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 32766; // over everything (under the loading screen, which never shows at the same time)

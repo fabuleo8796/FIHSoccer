@@ -133,7 +133,7 @@ internal static class Bots
         if (root == null)
         {
             root = new GameObject("FIHSoccer Bots");
-            Object.DontDestroyOnLoad(root);
+            Own.Keep(root);
         }
         return root.transform;
     }

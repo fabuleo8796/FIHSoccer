@@ -156,7 +156,7 @@ internal sealed class Trail
         mesh.colors32 = col;
         mesh.triangles = tri;
         go = new GameObject("FIHSoccer Trail");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         go.hideFlags = HideFlags.HideAndDontSave;
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var mr = go.AddComponent<MeshRenderer>();

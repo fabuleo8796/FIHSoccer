@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+- Switch on and off without restarting: FIH Mods Menu can turn FIH Soccer off while the game runs. A match in progress ends and you are put back where you were, the lobby is left, and the game's own home screen, skins, sky and controls come back.
+- For FlippyOS: its FIH Soccer app can read your lobby and friends and start or join matches.
+
 ## 0.9.0
 - Match stats: a "WHAT A SAVE!" call-out when someone (you, a friend, a CPU keeper) stops a shot going into their goal, and at full time a board with everyone's saves, purple, fire and blue shots and goals, counted up row by row with the MVP on top (shared between all players online).
 - A new home screen: your own Flippy (your equipped skins, charm and accessories) stands on the soccer pitch, like on the game's real main menu, with a realistic look (HDR, bloom, colour, a soft depth of field) and a camera that swoops into the stadium.

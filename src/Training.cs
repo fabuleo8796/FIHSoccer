@@ -285,7 +285,7 @@ internal static class Training
         if (root != null) return;
         Ui.Build();
         root = new GameObject("FIHSoccer Training");
-        Object.DontDestroyOnLoad(root);
+        Own.Keep(root);
         var canvas = root.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = -4; // under the game's menus, like the scoreboard

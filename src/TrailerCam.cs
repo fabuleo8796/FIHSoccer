@@ -82,7 +82,7 @@ internal static class TrailerCam
         if (camGo == null)
         {
             camGo = new GameObject("FIHSoccer trailer camera");
-            Object.DontDestroyOnLoad(camGo);
+            Own.Keep(camGo);
             cam = camGo.AddComponent<Camera>();
             var data = camGo.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = true;
@@ -105,7 +105,7 @@ internal static class TrailerCam
         if (uiGo == null)
         {
             uiGo = new GameObject("FIHSoccer trailer screen");
-            Object.DontDestroyOnLoad(uiGo);
+            Own.Keep(uiGo);
             var canvas = uiGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 32720; // over the game, its HUD, other mods and our toasts

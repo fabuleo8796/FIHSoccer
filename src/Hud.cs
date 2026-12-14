@@ -41,7 +41,7 @@ internal static class Hud
         built = true;
         Ui.Build();
         root = new GameObject("FIHSoccer HUD");
-        Object.DontDestroyOnLoad(root);
+        Own.Keep(root);
         var canvas = root.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = -5; // under the game's own menus: pausing covers the scoreboard and banners
@@ -328,7 +328,7 @@ internal static class Hud
         markerMesh ??= Models.MeshOf(Models.Get("marker")[0]);
         markerMat ??= Fx.Lit(Color.white, null, 0.8f);
         var go = new GameObject("FIHSoccer marker");
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         go.AddComponent<MeshFilter>().sharedMesh = markerMesh;
         var mr = go.AddComponent<MeshRenderer>();
         mr.material = markerMat;

@@ -25,6 +25,15 @@ internal static class Fx
     static Shader lit, unlit, glow;
     static readonly Dictionary<string, Shader> found = new();
     static AssetBundleCreateRequest bundleLoad;
+    static AssetBundle glowBundle;
+
+    /// The mod is being switched off: let go of our glow bundle so it can load again (its shader stays alive, since
+    /// Flippy Auras may be drawing with the same one).
+    internal static void UnloadGlow()
+    {
+        if (glowBundle != null) glowBundle.Unload(false);
+        glowBundle = null;
+    }
     static AssetBundleRequest shaderLoad;
     static int glowStep; // 0 not started, 1 bundle loading, 2 shader loading, 3 done
 
@@ -76,7 +85,7 @@ internal static class Fx
                 case 1:
                     if (!bundleLoad.isDone) return;
                     glowStep = 3;
-                    var bundle = bundleLoad.assetBundle;
+                    var bundle = glowBundle = bundleLoad.assetBundle;
                     bundleLoad = null;
                     if (bundle == null) { glow = FindShader("FlippyAuras/Glow"); throw new Exception("bundle didn't load (another copy may be loaded)"); }
                     shaderLoad = bundle.LoadAllAssetsAsync(Il2CppType.Of<Shader>());
@@ -504,7 +513,7 @@ internal sealed class Particles
         mesh.colors32 = col;
         mesh.triangles = tri;
         Go = new GameObject("FIHSoccer " + name);
-        Object.DontDestroyOnLoad(Go);
+        Own.Keep(Go);
         Go.hideFlags = HideFlags.HideAndDontSave;
         Go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var mr = Go.AddComponent<MeshRenderer>();

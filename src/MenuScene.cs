@@ -44,7 +44,7 @@ internal static class MenuScene
             ScoreR = ScoreB = 0;
             LastScorer = -1;
             root = new GameObject("FIHSoccer Home World");
-            Object.DontDestroyOnLoad(root);
+            Own.Keep(root);
             root.transform.position = Fx.V(Center);
             arena = new Arena(Center);
             try { Models.Spawn("menu", root.transform); }
@@ -123,7 +123,7 @@ internal static class MenuScene
     static void MakeCamera()
     {
         camGo = new GameObject("FIHSoccer Home Camera");
-        Object.DontDestroyOnLoad(camGo);
+        Own.Keep(camGo);
         camGo.hideFlags = HideFlags.HideAndDontSave;
         cam = camGo.AddComponent<Camera>();
         HomeHero.SetupCamera(cam); // HDR, bloom, colour, depth of field: its own volume
@@ -151,7 +151,7 @@ internal static class MenuScene
     static void MakeSun()
     {
         sunGo = new GameObject("FIHSoccer Home Sun");
-        Object.DontDestroyOnLoad(sunGo);
+        Own.Keep(sunGo);
         sunGo.hideFlags = HideFlags.HideAndDontSave;
         sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;

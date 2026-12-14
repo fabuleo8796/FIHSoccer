@@ -94,7 +94,7 @@ internal static class NpcModel
         try
         {
             holder = new GameObject("FIHSoccer Muddy template");
-            Object.DontDestroyOnLoad(holder);
+            Own.Keep(holder);
             holder.SetActive(false); // the copy never wakes up: its scripts never run
             var clone = Object.Instantiate(npc.gameObject, holder.transform);
             clone.transform.localPosition = Vector3.zero;

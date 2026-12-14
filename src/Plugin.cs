@@ -18,7 +18,7 @@ namespace FIHSoccer;
 [BepInPlugin(Guid, "FIH Soccer", Version)]
 public class Plugin : BasePlugin
 {
-    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.9.0";
+    public const string Guid = "com.fabuleo8796.fihsoccer", Version = "0.9.1";
     internal static ManualLogSource Logger;
     internal static string Folder;
     internal static ConfigEntry<Key> MenuKey;
@@ -85,11 +85,40 @@ public class Plugin : BasePlugin
         Net.Resolve();
         Match.Changed += Menu.MarkDirty;
         ClassInjector.RegisterTypeInIl2Cpp<SoccerDriver>();
-        var host = new GameObject("FIHSoccer");
-        Object.DontDestroyOnLoad(host);
+        host = new GameObject("FIHSoccer");
+        Own.Keep(host);
         host.hideFlags = HideFlags.HideAndDontSave;
         host.AddComponent<SoccerDriver>();
         Log.LogInfo($"FIH Soccer {Version} loaded: {MenuKey.Value} opens the soccer menu.");
+    }
+
+    static GameObject host;
+
+    /// FIH Mods Menu can switch the mod off without restarting: the match ends (you're taken back where you were),
+    /// the lobby is left, the game's own home screen, skins, sky and controls come back, and every soccer object goes.
+    public override bool Unload()
+    {
+        void Try(System.Action a, string what) { try { a(); } catch (System.Exception e) { Log.LogWarning($"switch off ({what}): {e.Message}"); } }
+        Match.Changed -= Menu.MarkDirty;
+        Try(Menu.Close, "menu");
+        Try(Match.Leave, "leave the pitch");
+        Try(Match.Quit, "match");
+        Try(Training.Stop, "training");
+        Try(Party.Leave, "lobby");
+        Try(MenuHook.Shutdown, "home screen");
+        // one last pass with no match and no home world: each part puts the game's own look back
+        float later = Time.unscaledTime + 1e6f;
+        Try(() => TeamKit.Tick(later), "team kits");
+        Try(() => NoHelpBeam.Tick(later), "help beam");
+        Try(() => StadiumSky.Tick(later), "stadium daylight");
+        Try(() => UltraLook.Tick(later), "ultra realistic");
+        Try(StadiumSky.Unhook, "camera hooks");
+        GameControls.ReleaseNow();
+        Try(Own.DestroyAll, "objects");
+        Try(Fx.UnloadGlow, "glow shader");
+        host = null; // in Own's list: already destroyed
+        Log.LogInfo("FIH Soccer switched off");
+        return true;
     }
 
     internal static string ConfigFolder => Path.Combine(Paths.ConfigPath, "FIHSoccer");

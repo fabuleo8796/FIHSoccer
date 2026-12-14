@@ -81,7 +81,7 @@ internal static class StadiumSky
         {
             if (!on) return;
             volumeGo = new GameObject("FIHSoccer Stadium Grade");
-            Object.DontDestroyOnLoad(volumeGo);
+            Own.Keep(volumeGo);
             volumeGo.hideFlags = HideFlags.HideAndDontSave;
             volumeGo.layer = 11; // VolumeLayer: the only layer the game camera's volume mask sees
             volume = volumeGo.AddComponent<Volume>();
@@ -203,14 +203,27 @@ internal static class StadiumSky
 
     // ---------------------------------------------------------------- the sun, per camera render
 
+    static Il2CppSystem.Action<ScriptableRenderContext, Camera> onBegin, onEnd;
+
+    /// The mod is being switched off (after a last Tick put the area's look back): stop watching renders.
+    internal static void Unhook()
+    {
+        if (onBegin != null) RenderPipelineManager.remove_beginCameraRendering(onBegin);
+        if (onEnd != null) RenderPipelineManager.remove_endCameraRendering(onEnd);
+        onBegin = onEnd = null;
+        hooked = true; // nothing hooks again in this generation
+    }
+
     static void Hook()
     {
         if (hooked) return;
         hooked = true;
         try
         {
-            RenderPipelineManager.add_beginCameraRendering((Il2CppSystem.Action<ScriptableRenderContext, Camera>)new Action<ScriptableRenderContext, Camera>(Begin));
-            RenderPipelineManager.add_endCameraRendering((Il2CppSystem.Action<ScriptableRenderContext, Camera>)new Action<ScriptableRenderContext, Camera>(End));
+            onBegin = (Il2CppSystem.Action<ScriptableRenderContext, Camera>)new Action<ScriptableRenderContext, Camera>(Begin);
+            onEnd = (Il2CppSystem.Action<ScriptableRenderContext, Camera>)new Action<ScriptableRenderContext, Camera>(End);
+            RenderPipelineManager.add_beginCameraRendering(onBegin);
+            RenderPipelineManager.add_endCameraRendering(onEnd);
         }
         catch (Exception e) { Plugin.Logger.LogWarning("stadium daylight: no camera callbacks, the sun keeps the area's colour: " + e.Message); }
     }

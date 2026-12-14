@@ -98,7 +98,7 @@ internal static class HomeHero
         if (pivot != null) Object.Destroy(pivot);
         if (holder != null) Object.Destroy(holder);
         holder = new GameObject("FIHSoccer home Flippy (making)");
-        Object.DontDestroyOnLoad(holder);
+        Own.Keep(holder);
         holder.SetActive(false); // the copy's scripts never start
         var clone = Object.Instantiate(src.gameObject, src.position, src.rotation, holder.transform);
         for (int pass = 0; pass < 3; pass++)
@@ -168,7 +168,7 @@ internal static class HomeHero
             if (volumeGo == null)
             {
                 volumeGo = new GameObject("FIHSoccer home look");
-                Object.DontDestroyOnLoad(volumeGo);
+                Own.Keep(volumeGo);
                 volumeGo.hideFlags = HideFlags.HideAndDontSave;
                 volumeGo.layer = LookLayer;
                 var v = volumeGo.AddComponent<Volume>();

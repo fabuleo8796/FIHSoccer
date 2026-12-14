@@ -30,7 +30,7 @@ internal sealed class Arena
     {
         Center = center;
         root = new GameObject("FIHSoccer Arena");
-        Object.DontDestroyOnLoad(root);
+        Own.Keep(root);
         root.transform.position = Fx.V(center);
         try { Models(); }
         catch (Exception e) { Plugin.Logger.LogError("arena models: " + e); }

@@ -103,7 +103,7 @@ internal static class HomeUI
     static Canvas MakeCanvas(string name, int order, out GameObject go)
     {
         go = new GameObject(name);
-        Object.DontDestroyOnLoad(go);
+        Own.Keep(go);
         var canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = order;

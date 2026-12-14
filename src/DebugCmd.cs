@@ -162,7 +162,7 @@ internal static class DebugCmd
         if (viewGo == null)
         {
             viewGo = new GameObject("FIHSoccer test view");
-            Object.DontDestroyOnLoad(viewGo);
+            Own.Keep(viewGo);
             var cam = viewGo.AddComponent<Camera>();
             cam.depth = 100f;
             cam.fieldOfView = 50f;

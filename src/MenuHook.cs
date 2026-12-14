@@ -83,6 +83,18 @@ internal static class MenuHook
 
     static string Found(Button b) => b != null ? b.gameObject.name : "-";
 
+    /// The mod is being switched off: the game's own home screen comes back, ours and its 3D world go.
+    internal static void Shutdown()
+    {
+        RestoreHome();
+        HomeUI.Hide();
+        LoadScreen.Cancel();
+        MenuScene.Destroy();
+        manager = null; panels = null; home = null; root = null; homeGroup = null; wasIn = false;
+        Play = Join = Customize = Settings = Exit = null;
+        Others.Clear();
+    }
+
     static void Left()
     {
         RestoreHome();

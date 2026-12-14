@@ -76,7 +76,7 @@ internal static class Menu
         if (root == null)
         {
             root = new GameObject("FIHSoccer Menu");
-            Object.DontDestroyOnLoad(root);
+            Own.Keep(root);
             var canvas = root.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 32600; // over other mods' overlays (splits, trainer)
